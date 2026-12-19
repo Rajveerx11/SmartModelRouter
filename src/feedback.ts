@@ -41,3 +41,18 @@ export function adjust(keys: string[], bucket: string, ratings: readonly Rating[
       first.pass + "/" + first.n + " recent ratings. " + next.model + " has " + evidence + ".",
   };
 }
+
+// Keep choice learning separate from quality ratings. Narrow the writing
+// group so that choosing a model for email cannot change summary routing.
+export function choiceBucket(bucket: string, text: string) {
+  if (bucket.split("/")[1] !== "writing") return bucket;
+  const kind = /\b(?:summari[sz]e|summary|shorten)\b/i.test(text) ? "summary"
+    : /\b(?:e-?mail|reply|invitation|reminder|message)\b/i.test(text) ? "email" : "other";
+  return bucket + "/" + kind;
+}
+
+export function preferenceAllowed(bucket: string, model: string, ratings: readonly Rating[]) {
+  const latest = ratings.filter(r => r.bucket === bucket && r.model === model).slice(-10);
+  return latest.at(-1)?.outcome !== "fail" &&
+    (latest.length < 3 || latest.filter(r => r.outcome === "pass").length * 3 > latest.length);
+}

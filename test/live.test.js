@@ -636,3 +636,41 @@ test("managed revocation before Codex send and during Pi switching stops both su
   assert.deepEqual(h.sent,[]);
   assert.match(h.messages.join(" "),/unavailable/);
 });
+
+test("Codex learns only repeated completed choices, without ratings or prompt storage", async t=>{
+  const {openHistory} = await import("../dist/history.js");
+  const root = mkdtempSync(join(tmpdir(),"smr-learn-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const runPicker = async (text, choice="", server=qualityHost(), confirm="send", learn=true)=>{
+    const history = openHistory(root);
+    const log = [];
+    const input = ["included",text,choice,confirm];
+    try {
+      await runCodex(server,async()=>{assert.ok(input.length);return input.shift();},line=>log.push(line),
+        false,history,undefined,{learn,feedback:false});
+      assert.deepEqual(history.ratings(),[]);
+      return log.join("\n");
+    } finally { history.close(); }
+  };
+  const supplier = "Draft a thank you email to PrivateSupplier.";
+  const meeting = "Write an email asking the client to reschedule our meeting.";
+  const selected = /1\. gpt-6\.1-sol \(recommended\)/;
+  await runPicker(supplier,"2");
+  await runPicker(meeting,"2");
+  assert.doesNotMatch(await runPicker(supplier,"2",qualityHost(),""),selected);
+  await assert.rejects(runPicker(supplier,"2",fakeServer({"turn/start":{turn:{id:"t",status:"failed"}}})),/Nothing was replayed/);
+  assert.doesNotMatch(await runPicker(meeting,"2"),selected);
+  const out = await runPicker(supplier);
+  assert.match(out,selected);
+  assert.match(out,/three similar tasks/);
+  assert.doesNotMatch(await runPicker("Summarize this customer feedback."),selected);
+  assert.doesNotMatch(await runPicker(meeting,"",qualityHost(),"send",false),selected);
+  assert.doesNotMatch(await runPicker(meeting,"",fakeServer()),/gpt-6\.1-sol/);
+  const host = qualityHost();
+  await runPicker(meeting,"1",host);
+  assert.equal(host.turns()[0].params.model,sol);
+  await runPicker(meeting,"2"); // return to Luna
+  assert.doesNotMatch(await runPicker(meeting),selected);
+  const {readFileSync} = await import("node:fs");
+  assert.ok(!readFileSync(join(root,"smart-model-router","feedback.sqlite")).includes("PrivateSupplier"));
+});

@@ -1,4 +1,5 @@
 import type { LiveTeam } from "./live-team.js";
+import { choiceBucket, preferenceAllowed } from "./feedback.js";
 import type { History } from "./history.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -162,7 +163,8 @@ export async function sendOnce(server: Server, threadId: string, model: string, 
 export type Ask = (question: string) => Promise<string>;
 type Print = (text: string) => void;
 
-export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History, team?: LiveTeam) {
+export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History, team?: LiveTeam,
+  mode = { learn: false, feedback: true }) {
   check(!team || !history, "Personal feedback is unavailable in team mode.");
   const before = await discover(server);
   const catalog = await permittedCatalog(before, team);
@@ -185,19 +187,34 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     pending = await offer(catalog, text, answer, team, ratings);
   }
   const { result } = pending;
-  print(result.reason);
-  if (result.code === "WEB_SEARCH_REQUIRED") print("If allowed, start Codex Smart mode with --search for live search.");
-  if (result.decision !== "recommend") return;
+  if (result.decision !== "recommend") {
+    print(result.reason);
+    if (result.code === "WEB_SEARCH_REQUIRED") print("If allowed, start Codex Smart mode with --search for live search.");
+    return;
+  }
   const stop = teamStop(team, result.reviewRequired);
   if (stop) {
+    print(result.reason);
     print(stop + " Suggested model: " + modelId(result.model));
     return;
   }
+  const bucket = mode.learn && history && result.feedbackBucket && result.code !== "FEEDBACK" &&
+    result.alternatives.length ? choiceBucket(result.feedbackBucket, text) : undefined;
+  const preferred = bucket && history?.preferred(bucket, result.model);
+  const learned = preferred && result.feedbackBucket && result.alternatives.includes(preferred) &&
+    preferenceAllowed(result.feedbackBucket, preferred, ratings ?? []);
+  const suggestion = learned ? {
+    ...result, model: preferred,
+    alternatives: [result.model, ...result.alternatives.filter(key => key !== preferred)],
+    reason: "You chose " + modelId(preferred) + " over " + modelId(result.model) +
+      " on three similar tasks. You can still choose another model.",
+  } : result;
+  print(suggestion.reason);
   if (result.state.image) {
     print("Attach the image in native Codex. The text-only picker did not submit this task.");
     return;
   }
-  const options = choices(result, before.active);
+  const options = choices(suggestion, before.active);
   print("Risk: " + result.state.risk);
   options.forEach((o, i) => print((i + 1) + ". " + o.label));
   const index = (await ask("Choose a model by number, or Enter to cancel")).trim();
@@ -220,7 +237,14 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
   assertFresh(before, await discover(server));
   if (pending.confirm) await pending.confirm(selected.key);
   await sendOnce(server, opened.thread.id, model, text, print);
-  if (history && result.feedbackBucket) {
+  if (history && bucket && (!learned || selected.key !== preferred)) {
+    try {
+      history.recordChoice(bucket, result.model, selected.key);
+    } catch {
+      print("Turn completed. Preference was not saved.");
+    }
+  }
+  if (mode.feedback && history && result.feedbackBucket) {
     try {
       const outcome = (await ask("Did " + model + " solve this task? Type pass or fail, or Enter to skip")).trim();
       if (outcome !== "pass" && outcome !== "fail") return;

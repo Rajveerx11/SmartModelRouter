@@ -105,3 +105,28 @@ echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subs
   const bytes = readFileSync(join(root,"smart-model-router","feedback.sqlite"));
   for (const token of ["SecretName","private@example.org"]) assert.ok(!bytes.includes(token));
 });
+
+test("preferences are isolated, expire, reset and defer to poor quality ratings",async t=>{
+  const { choiceBucket, preferenceAllowed } = await import("../dist/feedback.js");
+  const root = temp(t);
+  const now = t.mock.method(Date,"now",()=>1700000000000);
+  const history = openHistory(root);
+  t.after(()=>history.close());
+  const email = choiceBucket(bucket,"Draft a thank you email to our supplier.");
+  const pick = key=>history.recordChoice(email,luna,key);
+  for (const key of [sol,astra,sol,sol]) pick(key);
+  assert.equal(history.preferred(email,luna),undefined);
+  pick(sol);
+  assert.equal(history.preferred(email,luna),sol);
+  assert.equal(history.preferred(email,astra),undefined);
+  assert.equal(history.preferred(choiceBucket(bucket,"Summarize this email"),luna),undefined);
+  assert.equal(preferenceAllowed(bucket,sol,votes(sol,"fail",1)),false);
+  assert.equal(preferenceAllowed(bucket,sol,[...votes(sol,"fail"),...votes(sol,"pass",1)]),false);
+  assert.equal(preferenceAllowed(bucket,sol,votes(sol,"pass")),true);
+  now.mock.mockImplementation(()=>1700000000000+31*86400000);
+  assert.equal(history.preferred(email,luna),undefined);
+  pick(sol);
+  assert.equal(history.preferred(email,luna),undefined);
+  history.reset();
+  assert.deepEqual(history.preferences(),[]);
+});

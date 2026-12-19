@@ -4,7 +4,7 @@ Smart mode recommends a model locally and waits for your choice. The pilot conne
 
 ## Evaluation results
 
-![Terminal screenshot showing 84 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 86 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+ and the OpenSSL 3+ CLI for temporary test certificates.
 
@@ -63,6 +63,14 @@ Remove `-- --check` to open the picker. For Pi, run `SMR_TEAM_CONFIG=examples/te
 
 Team mode stops for review, disables personal ratings and keeps capability-restricted projects in preview. Claude Code stays manual. See the [team guide](docs/team.md) for setup and enforcement limits.
 
+## Learn from your choices
+
+Run `npm run codex -- --learn` to remember choices without asking for ratings. Choose Sol over Luna on three completed email tasks in a row and Sol will appear first for similar email tasks. Summaries are tracked separately. You still confirm every submission.
+
+The picker stores only the task group, default and chosen model IDs, count and time on this device. Choosing the default again clears that preference. Preferences expire after 30 days without a fresh override. Accepting a learned suggestion does not extend the expiry. Failed and cancelled turns do not count. A completed turn tells the router which model you chose, without rating its answer.
+
+Add `--feedback` to rate answers too. Saved quality ratings take priority. The picker checks access, required tools, task difficulty and review rules before applying preferences. Choice learning is limited to personal Codex sessions. Pi and Claude Code still use manual ratings.
+
 ## Local feedback
 
 Try `npm run demo:feedback` for a simulated example. Three failed writing tasks move the next suggestion from Luna to Sol. A translation still goes to Luna. The demo spends no quota and saves nothing.
@@ -81,9 +89,9 @@ Only models that already meet the task level, tools and access policy can move u
 
 **Storage.** Ratings and one-use handoff IDs stay in `$XDG_STATE_HOME/smart-model-router/feedback.sqlite` or `~/.local/state/smart-model-router/feedback.sqlite`. Ratings contain the group, model ID, outcome and time. Pending handoffs include offered model IDs and expire after seven days. Expired rows are removed when the store opens. Prompts, responses and account identifiers stay out of this database. The same OS user shares ratings across projects and accounts within each harness.
 
-- `npm run feedback -- stats` shows recent ratings.
-- `npm run feedback -- reset --confirm` clears all local ratings and pending IDs.
-- Omit `--feedback` to use the default rules and skip local history.
+- `npm run feedback -- stats` shows recent ratings and choice counts.
+- `npm run feedback -- reset --confirm` clears local ratings, preferences and pending IDs.
+- Omit both `--feedback` and `--learn` to use the default rules and skip local history.
 
 ## What each integration supports
 

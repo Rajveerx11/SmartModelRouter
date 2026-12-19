@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Rating } from "./feedback.js";
 
 const day = 86400000;
+const preferenceLifetime = 30 * day;
 type Outcome = Rating["outcome"];
 
 // One private, per-OS-user store. Separate hosts and task profiles by bucket.
@@ -21,10 +22,15 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
         bucket TEXT NOT NULL, model TEXT NOT NULL, outcome TEXT CHECK(outcome IN ('pass','fail')) NOT NULL,
         rated INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS preferences (
+        bucket TEXT PRIMARY KEY, baseline TEXT NOT NULL, model TEXT NOT NULL,
+        streak INTEGER NOT NULL, updated INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS pending (
         id TEXT PRIMARY KEY, bucket TEXT NOT NULL, models TEXT NOT NULL, created INTEGER NOT NULL
       );
     `);
+    db.prepare("DELETE FROM preferences WHERE updated < ?").run(Date.now() - preferenceLifetime);
     db.prepare("DELETE FROM pending WHERE created < ?").run(Date.now() - 7 * day);
     db.prepare("DELETE FROM ratings WHERE rated < ?").run(Date.now() - 90 * day);
   } catch (error) {
@@ -37,6 +43,31 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
   return {
     close: () => db.close(),
     save,
+    preferred(bucket: string, baseline: string) {
+      const row = db.prepare(`SELECT model FROM preferences
+        WHERE bucket = ? AND baseline = ? AND streak >= 3 AND updated >= ?`)
+        .get(bucket, baseline, Date.now() - preferenceLifetime);
+      return row ? String(row.model) : undefined;
+    },
+    // A completed choice is evidence of preference only. Repeated acceptance
+    // of a learned suggestion must not keep extending its lifetime.
+    recordChoice(bucket: string, baseline: string, selected: string) {
+      if (selected === baseline) {
+        db.prepare("DELETE FROM preferences WHERE bucket = ?").run(bucket);
+        return;
+      }
+      const now = Date.now();
+      db.prepare(`INSERT INTO preferences VALUES (?, ?, ?, 1, ?)
+        ON CONFLICT(bucket) DO UPDATE SET
+          streak = CASE WHEN baseline = excluded.baseline AND model = excluded.model AND updated >= ?
+            THEN min(streak + 1, 3) ELSE 1 END,
+          baseline = excluded.baseline, model = excluded.model, updated = excluded.updated`)
+        .run(bucket,baseline,selected,now,now - preferenceLifetime);
+    },
+    preferences() {
+      return db.prepare("SELECT bucket, baseline, model, streak FROM preferences WHERE updated >= ? ORDER BY bucket")
+        .all(Date.now() - preferenceLifetime);
+    },
     ratings() {
       return db.prepare(`SELECT bucket, model, outcome FROM (
         SELECT *, rowid AS seq, row_number() OVER (PARTITION BY bucket,model ORDER BY rowid DESC) AS n
@@ -67,7 +98,7 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
       }
     },
     reset() {
-      db.exec("BEGIN IMMEDIATE; DELETE FROM pending; DELETE FROM ratings; COMMIT;");
+      db.exec("BEGIN IMMEDIATE; DELETE FROM pending; DELETE FROM ratings; DELETE FROM preferences; COMMIT;");
     },
   };
 }
@@ -87,11 +118,14 @@ export function feedbackCommand(args: string[]) {
         stats[row.outcome]++;
         groups.set(key,stats);
       }
-      if (!groups.size) console.log("No recent ratings.");
+      const preferences = history.preferences();
+      if (!groups.size && !preferences.length) console.log("No recent ratings.");
+      for (const pref of preferences)
+        console.log(pref.bucket, "·", pref.model, "over", pref.baseline, "·", pref.streak + "/3 choices");
       for (const [group,s] of groups) console.log(group, " · ", s.pass, "passed,", s.fail, "failed");
     } else if (command === "reset" && id === "--confirm" && args.length === 2) {
       history.reset();
-      console.log("Cleared local ratings and pending feedback.");
+      console.log("Cleared local ratings, preferences and pending feedback.");
     } else if (command === "rate" && id && (outcome === "pass" || outcome === "fail") &&
         (args.length === 3 || args.length === 4)) {
       history.rate(id,outcome,model);

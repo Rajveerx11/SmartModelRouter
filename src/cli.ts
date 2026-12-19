@@ -126,6 +126,6 @@ if (command === "policy-serve") {
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback]  |  smr claude [--check] [--feedback]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
+  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback] [--learn]  |  smr claude [--check] [--feedback]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
   process.exitCode = 2;
 }

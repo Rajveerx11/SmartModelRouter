@@ -16,6 +16,8 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
     server?.close();
   };
   const inspectOnly = flags.includes("--check");
+  const learn = flags.includes("--learn");
+  const feedback = flags.includes("--feedback");
   const rl = !inspectOnly && stdin.isTTY && stdout.isTTY ? createInterface({ input: stdin, output: stdout }) : undefined;
   rl?.once("SIGINT", stop);
   rl?.once("close", stop);
@@ -27,15 +29,16 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
     return rl.question(title + "\n> ", { signal });
   };
   try {
-    check(flags.every(f => f === "--feedback" || f === "--check" || (host === "codex" && f === "--search")), "Unsupported live option.");
+    check(flags.every(f => f === "--feedback" || f === "--check" || (host === "codex" && (f === "--search" || f === "--learn"))), "Unsupported live option.");
     const team = await openPickerTeam(process.env.SMR_TEAM_CONFIG, process.env.SMR_MANAGED_CONFIG);
-    check(!team || !flags.includes("--feedback"), "Personal feedback is unavailable in team mode.");
+    check(!team || !(feedback || learn), "Personal feedback is unavailable in team mode.");
     if (team) console.log("Team mode · " + team.label);
     check(rl || inspectOnly, "Live selection requires an interactive terminal. Use --check for discovery only.");
-    if (!inspectOnly && flags.includes("--feedback")) {
+    if (!inspectOnly && (feedback || learn)) {
       try {
         history = (await import("./history.js")).openHistory();
-        console.log("Local feedback enabled. Only rate completed work.");
+        if (learn) console.log("Learning enabled. Repeated choices on completed tasks stay on this device.");
+        if (feedback) console.log("Local feedback enabled. Only rate completed work.");
       } catch {
         console.error("Local feedback unavailable. Using the default rules.");
       }
@@ -43,7 +46,7 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
     if (host === "claude") return await runClaude(ask, console.log, inspectOnly, history, team);
     server = new CodexServer(flags.includes("--search"));
     await server.initialize();
-    await runCodex(server, ask, console.log, inspectOnly, history, team);
+    await runCodex(server, ask, console.log, inspectOnly, history, team, { learn, feedback });
   } catch (error) {
     console.error(controller.signal.aborted || (error instanceof Error && error.name === "AbortError")
       ? "Cancelled or timed out. No automatic retry." : message(error));
