@@ -2,6 +2,7 @@
   "name": "smart-model-router",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.13"
@@ -16,6 +17,7 @@
     "docs/execution.md",
     "docs/provider.md",
     "docs/codex-provider.md",
+    "docs/pi-provider.md",
     "docs/managed.md",
     "benchmark/execution.mjs",
     "benchmark/managed-fixture.mjs"
@@ -24,6 +26,7 @@
     ".": "./dist/router.js",
     "./learning": "./dist/learning.js",
     "./execution": "./dist/execution.js",
+    "./managed-pi": "./dist/managed-pi.js",
     "./managed-codex": "./dist/managed-codex.js",
     "./managed-claude": "./dist/managed-claude.js",
     "./team": "./dist/team.js"

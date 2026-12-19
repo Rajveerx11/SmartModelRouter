@@ -33,7 +33,7 @@ export type WorkerContext = { executable: string; cwd: string; env: NodeJS.Proce
 export async function isolated<T>(
   executable: string,
   home: string,
-  provider: "claude" | "codex",
+  provider: "claude" | "codex" | "pi",
   run: (context: WorkerContext) => Promise<T>,
 ) {
   absolute.parse(executable);

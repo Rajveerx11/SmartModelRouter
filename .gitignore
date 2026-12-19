@@ -19,3 +19,13 @@ feedback.sqlite*
 
 # Local execution service audit and SQLite sidecars
 audit.sqlite*
+
+# Local provider logins, worker configuration and private TLS material
+auth.json
+accounts.json
+members.json
+worker.json
+*.key
+*.pem
+*.p12
+*.pfx
