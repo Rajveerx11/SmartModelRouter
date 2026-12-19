@@ -1,3 +1,5 @@
+import { prepareCheck, finishCheck, type Run } from "./verification.js";
+import { choiceBucket } from "./feedback.js";
 import { openPickerTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { offer, permittedCatalog, teamStop, assertFresh, candidate, check, choices, inclusionPrompt, message, modelId, type Catalog } from "./live.js";
@@ -29,7 +31,15 @@ type Context = {
     refresh(options: { providers: string[]; signal: AbortSignal }): Promise<{ aborted: boolean; errors: Map<string, Error> }>;
   };
 };
+type PiMessage = {
+  role:string; provider?:string; model?:string; stopReason?:string;
+  content:string | {type:string; text?:string}[];
+  usage?:{totalTokens?:number};
+};
 type Pi = {
+  on(event:"message_end", handler:(event:{message:PiMessage},ctx:Context)=>void):void;
+  on(event:"agent_settled", handler:(event:{aborted:boolean},ctx:Context)=>Promise<void>):void;
+  on(event:"session_shutdown", handler:()=>void):void;
   registerCommand(name: string, options: { description: string; handler(args: string, ctx: Context): Promise<void> }): void;
   getActiveTools(): string[];
   setModel(model: Model): Promise<boolean>;
@@ -69,6 +79,45 @@ export default function smart(pi: Pi) {
   const setting = process.env.SMR_TEAM_CONFIG;
   const managed = process.env.SMR_MANAGED_CONFIG;
   let running = false;
+  // agent_end is provisional in Pi. Wait through tool turns and retry
+  // boundaries, and reject steering, session changes or model substitutions.
+  let pendingCheck: (Run & {session:string; started:boolean; output?:string;
+    tokens:number|undefined; calls:number; invalid:boolean}) | undefined;
+  pi.on?.("session_shutdown", () => { pendingCheck = undefined; });
+  pi.on?.("message_end", ({message:m},ctx) => {
+    const run = pendingCheck;
+    if (!run || run.invalid || m.role === "system") return;
+    if (ctx.sessionManager.getSessionId() !== run.session) { run.invalid = true; return; }
+    const parts = typeof m.content === "string" ? [{type:"text",text:m.content}] : m.content;
+    if (!Array.isArray(parts)) { run.invalid = true; return; }
+    const text = parts.filter(p=>p.type==="text").map(p=>p.text).join("");
+    if (m.role === "user") {
+      run.invalid = run.started || text !== run.task || parts.some(p=>p.type!=="text");
+      run.started = true;
+    } else if (m.role === "assistant") {
+      if (!run.started || m.provider + "/" + m.model !== run.model) { run.invalid = true; return; }
+      run.output = m.stopReason === "stop" ? text : undefined;
+      run.calls += parts.filter(p=>p.type==="toolCall").length;
+      const tokens = m.usage?.totalTokens;
+      run.tokens = run.tokens !== undefined && tokens && tokens > 0 ? run.tokens + tokens : undefined;
+    } else if (m.role !== "toolResult") run.invalid = true;
+  });
+  pi.on?.("agent_settled", async (event,ctx) => {
+    const run = pendingCheck;
+    pendingCheck = undefined;
+    if (!run) return;
+    let outcome = "ignored";
+    if (event.aborted === false && !run.invalid && run.output && ctx.sessionManager.getSessionId() === run.session &&
+        ctx.model?.provider + "/" + ctx.model?.id === run.model) {
+      let history: History | undefined;
+      try {
+        history = (await import("./history.js")).openHistory();
+        outcome = await finishCheck(history,run,run.output,{totalTokens:run.tokens,toolCalls:run.calls});
+      } catch { /* a completed task must never be replayed */ }
+      finally { history?.close(); }
+    }
+    ctx.ui.notify("Verification " + outcome, "info");
+  });
   pi.registerCommand("smart", {
     description: "Recommend a subscription model. Switch or send only after confirmation.",
     async handler(args, ctx) {
@@ -81,13 +130,17 @@ export default function smart(pi: Pi) {
         if (team) ctx.ui.notify("Team mode · " + team.label);
         const before = snapshot(pi, ctx).catalog;
         const catalog = await permittedCatalog(before, team);
-        const feedback = /^--feedback(?:\s+|$)/;
+        const verify = /^--verify(?:\s+|$)/.test(args);
+        const outcomes = verify || /^--outcomes(?:\s+|$)/.test(args);
+        const feedback = /^--(?:feedback|outcomes|verify)(?:\s+|$)/;
         if (feedback.test(args)) {
           check(!team, "Personal feedback is unavailable in team mode.");
           args = args.replace(feedback, "");
+          check(!feedback.test(args), "Choose a single learning mode.");
           try {
             history = (await import("./history.js")).openHistory();
           } catch {
+            if (outcomes) return ctx.ui.notify("Outcome storage unavailable.", "error");
             ctx.ui.notify("Local feedback unavailable. Using the default rules.", "warning");
           }
         }
@@ -103,7 +156,8 @@ export default function smart(pi: Pi) {
           text += "\n" + detail;
           pending = await offer(catalog, text, answer, team, ratings);
         }
-        const { result } = pending;
+        const result = outcomes && history && pending.result.decision === "recommend"
+          ? history.outcomes.suggest(pending.result, text, ratings) : pending.result;
         if (result.decision === "abstain") return ctx.ui.notify(result.reason, "warning");
         const stop = teamStop(team, result.reviewRequired);
         if (stop) return ctx.ui.notify(stop + " Suggested model: " + modelId(result.model), "warning");
@@ -121,6 +175,12 @@ export default function smart(pi: Pi) {
           modelId(chosen.key) + " stays selected in this Pi session. Sending includes this conversation. " + notice,
           manual ? ["Cancel", selectOnly] : ["Cancel", selectOnly, send], timeout);
         if (action !== selectOnly && (action !== send || manual)) return;
+        let checker;
+        if (verify && action === send) {
+          check(typeof pi.on === "function" && result.feedbackBucket && history && !pendingCheck, "Cannot verify this task. Nothing sent.");
+          checker = await prepareCheck(text,title=>ctx.ui.input(title,"",timeout));
+          if (!checker) return;
+        }
         const signal = AbortSignal.timeout(20_000);
         const refresh = await ctx.modelRegistry.refresh({ providers: [provider], signal });
         check(!signal.aborted && !refresh.aborted && !refresh.errors.has(provider), "Could not refresh Pi access.");
@@ -147,9 +207,20 @@ export default function smart(pi: Pi) {
             "Pi context or tools changed during selection. Nothing sent. Check the current model.");
         }
         if (action === selectOnly) return ctx.ui.notify("Selected " + model.id + ". No prompt sent.");
+        if (checker && result.feedbackBucket) {
+          pendingCheck = {harness:"pi",session,model:chosen.key,bucket:result.feedbackBucket,task:text,
+            verify:checker,started:false,tokens:0,calls:0,invalid:false};
+          try { pi.sendUserMessage(text, { expandPromptTemplates:false }); }
+          catch (error) { pendingCheck = undefined; throw error; }
+          return;
+        }
         pi.sendUserMessage(text, { expandPromptTemplates: false });
         if (history && result.feedbackBucket) {
           try {
+            if (outcomes) {
+              const ticket = history.outcomes.issue(choiceBucket(result.feedbackBucket,text),[chosen.key]);
+              return ctx.ui.notify("Outcome hook " + JSON.stringify({ticket,harness:"pi",model:chosen.key}), "info");
+            }
             const id = history.ticket(result.feedbackBucket, [chosen.key]);
             ctx.ui.notify("After completion, rate from the router directory with npm run feedback -- rate " +
               id + " pass (or fail).", "info");

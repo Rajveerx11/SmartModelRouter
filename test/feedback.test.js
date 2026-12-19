@@ -101,6 +101,13 @@ echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subs
   assert.deepEqual(store.ratings(),[]);
   store.rate(id,"pass","sonnet");
   assert.equal(store.ratings()[0].model,"anthropic/sonnet");
+  input.push("haiku sonnet", "neither", "Draft an email to SecretName");
+  await runClaude(async()=>input.shift(),s=>output.push(s),false,store,undefined,true);
+  const hook = JSON.parse(output.at(-1).slice("Outcome hook ".length));
+  assert.equal(hook.harness,"claude-code");
+  const evidence = {...hook,status:"completed",checks:{passed:1,failed:0}};
+  assert.throws(()=>store.outcomes.record({...evidence,model:"anthropic/opus"}));
+  assert.equal(store.outcomes.record({...evidence,model:"anthropic/sonnet"}).outcome,"pass");
   store.close();
   const bytes = readFileSync(join(root,"smart-model-router","feedback.sqlite"));
   for (const token of ["SecretName","private@example.org"]) assert.ok(!bytes.includes(token));

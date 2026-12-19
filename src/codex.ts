@@ -1,3 +1,4 @@
+import { prepareCheck, finishCheck } from "./verification.js";
 import type { LiveTeam } from "./live-team.js";
 import { choiceBucket, preferenceAllowed } from "./feedback.js";
 import type { History } from "./history.js";
@@ -98,7 +99,7 @@ const usageNotice = z.object({ tokenUsage: z.object({ total: totals }) });
 // Responses and notifications share stdout. A fast server may finish before
 // the turn/start response, so buffer only matching thread events until its ID arrives.
 export async function sendOnce(server: Server, threadId: string, model: string, text: string,
-  print: Print, benchmark = false): Promise<z.infer<typeof totals> | null> {
+  print: Print, benchmark = false, onAnswer?: (output:string)=>void): Promise<z.infer<typeof totals> | null> {
   let turnId: string | undefined;
   let usage: z.infer<typeof totals> | null = null;
   let searchReported = false;
@@ -108,8 +109,8 @@ export async function sendOnce(server: Server, threadId: string, model: string, 
   const timeout = setTimeout(() => finish("timeout"), 300_000);
   server.onDisconnect = () => finish("disconnected");
   function receive(notice: Notice) {
-    if (!["item/completed", "turn/completed", "model/rerouted"].includes(notice.method) &&
-        !(benchmark && ["item/started", "thread/tokenUsage/updated"].includes(notice.method))) return;
+    if (!["item/completed", "turn/completed", "model/rerouted", "thread/tokenUsage/updated"].includes(notice.method) &&
+        !(benchmark && notice.method === "item/started")) return;
     const parsed = event.safeParse(notice.params);
     if (!parsed.success || parsed.data.threadId !== threadId) return;
     if (!turnId) {
@@ -133,6 +134,8 @@ export async function sendOnce(server: Server, threadId: string, model: string, 
       searchReported = true;
       print("Codex completed a web search.");
     }
+    if (notice.method === "item/completed" && data.item?.type === "agentMessage" &&
+        (!data.item.phase || data.item.phase === "final_answer")) onAnswer?.(data.item.text ?? "");
     if (notice.method === "item/completed" && data.item?.type === "agentMessage" && data.item.text &&
         (!benchmark || data.item.phase !== "commentary"))
       print(data.item.text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""));
@@ -164,7 +167,7 @@ export type Ask = (question: string) => Promise<string>;
 type Print = (text: string) => void;
 
 export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History, team?: LiveTeam,
-  mode = { learn: false, feedback: true }) {
+  mode: {learn: boolean; feedback: boolean; outcomes?: boolean; verify?: boolean} = { learn: false, feedback: true }) {
   check(!team || !history, "Personal feedback is unavailable in team mode.");
   const before = await discover(server);
   const catalog = await permittedCatalog(before, team);
@@ -186,7 +189,8 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     text += "\n" + more;
     pending = await offer(catalog, text, answer, team, ratings);
   }
-  const { result } = pending;
+  const result = mode.outcomes && history && pending.result.decision === "recommend"
+    ? history.outcomes.suggest(pending.result, text, ratings) : pending.result;
   if (result.decision !== "recommend") {
     print(result.reason);
     if (result.code === "WEB_SEARCH_REQUIRED") print("If allowed, start Codex Smart mode with --search for live search.");
@@ -225,6 +229,12 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     print("Review required. Use the native Codex UI for this task. Nothing sent.");
     return;
   }
+  if (mode.verify && (!result.feedbackBucket || !history)) {
+    print("Task is ineligible for verification. Nothing sent.");
+    return;
+  }
+  const verify = mode.verify ? await prepareCheck(text, ask) : undefined;
+  if (mode.verify && !verify) return;
   if (team) await team.assertCurrent();
   const opened = thread.parse(await server.call("thread/start", { model, ephemeral: true, cwd: process.cwd() }));
   check(opened.model === model && (!opened.serviceTier || opened.serviceTier === "default"),
@@ -236,7 +246,23 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
   if (confirmation.trim() !== "send") return;
   assertFresh(before, await discover(server));
   if (pending.confirm) await pending.confirm(selected.key);
-  await sendOnce(server, opened.thread.id, model, text, print);
+  let output: string | undefined;
+  const usage = await sendOnce(server, opened.thread.id, model, text, print, false, answer => { output = answer; });
+  if (verify && history && result.feedbackBucket) {
+    const outcome = await finishCheck(history, {
+      harness:"codex", model:selected.key, bucket:result.feedbackBucket, task:text, verify,
+    }, output, {totalTokens:usage?.totalTokens});
+    print("Verification " + outcome);
+    return;
+  }
+  if (mode.outcomes && history && result.feedbackBucket) {
+    try {
+      const ticket = history.outcomes.issue(choiceBucket(result.feedbackBucket,text),[selected.key]);
+      print("Outcome hook " + JSON.stringify({ticket,harness:"codex",model:selected.key,totalTokens:usage?.totalTokens}));
+    } catch {
+      print("Turn completed. No outcome ticket was saved.");
+    }
+  }
   if (history && bucket && (!learned || selected.key !== preferred)) {
     try {
       history.recordChoice(bucket, result.model, selected.key);

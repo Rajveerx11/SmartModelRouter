@@ -1,10 +1,10 @@
 # Smart Model Router
 
-Smart mode recommends a model locally and waits for your choice. The pilot connects to Pi and Codex. Claude Code has a manual handoff. [Local feedback](#local-feedback) can adapt later suggestions to your ratings. [Phase 3](benchmark/README.md) measures routing decisions, user choices and answer quality separately.
+Smart mode recommends a model locally and waits for your choice. The pilot connects to Pi and Codex. Claude Code offers a manual handoff and opt-in text verification. [Local feedback](#local-feedback) can adapt later suggestions to your ratings. [Phase 3](benchmark/README.md) measures routing decisions, user choices and answer quality separately.
 
 ## Evaluation results
 
-![Terminal screenshot showing 86 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 105 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+ and the OpenSSL 3+ CLI for temporary test certificates.
 
@@ -63,6 +63,14 @@ Remove `-- --check` to open the picker. For Pi, run `SMR_TEAM_CONFIG=examples/te
 
 Team mode stops for review, disables personal ratings and keeps capability-restricted projects in preview. Claude Code stays manual. See the [team guide](docs/team.md) for setup and enforcement limits.
 
+## Automatic outcome learning
+
+Run `npm run demo:outcomes` to see the router change its suggestion after three failed checks. The demo uses temporary history and simulated models.
+
+Use `smr codex --verify`, `smr claude --verify` or `smr pi` followed by `/smart --verify <task>`. Supply an expected answer or a trusted local checker. Smart mode verifies the completed answer once and learns without asking for a rating. [See the setup and inventory example](docs/outcomes.md#verify-a-task-in-a-picker).
+
+[Connect any harness](docs/outcomes.md) through the global `smr` command or the JavaScript API. Your harness runs its own tests or validator after each task. The router learns from those results and can use retries, tokens and tool calls to compare successful runs. You still choose the model. Installation alone does not monitor other apps.
+
 ## Learn from your choices
 
 Run `npm run codex -- --learn` to remember choices without asking for ratings. Choose Sol over Luna on three completed email tasks in a row and Sol will appear first for similar email tasks. Summaries are tracked separately. You still confirm every submission.
@@ -90,20 +98,23 @@ Only models that already meet the task level, tools and access policy can move u
 **Storage.** Ratings and one-use handoff IDs stay in `$XDG_STATE_HOME/smart-model-router/feedback.sqlite` or `~/.local/state/smart-model-router/feedback.sqlite`. Ratings contain the group, model ID, outcome and time. Pending handoffs include offered model IDs and expire after seven days. Expired rows are removed when the store opens. Prompts, responses and account identifiers stay out of this database. The same OS user shares ratings across projects and accounts within each harness.
 
 - `npm run feedback -- stats` shows recent ratings and choice counts.
-- `npm run feedback -- reset --confirm` clears local ratings, preferences and pending IDs.
-- Omit both `--feedback` and `--learn` to use the default rules and skip local history.
+- `smr outcomes` shows recent verified outcomes and usage averages.
+- `npm run feedback -- reset --confirm` clears local ratings, preferences, outcomes and pending IDs.
+- Omit `--feedback`, `--learn`, `--verify` and `--outcomes` to use the default picker rules and skip local history.
 
 ## What each integration supports
 
 - **Pi** uses the active session, including its existing conversation. A change stays in the session and may be restored on resume. It leaves global defaults alone. `/smart` starts a new routing decision each time. Use the ordinary Pi prompt for subsequent work on the selected model. The adapter checks stored subscription OAuth, the first-party Codex endpoint, Pi's scope, context use and active tools. It recognizes `web_search` and `write` by name. The subscription status does not expose remaining quota or account identity. If you change accounts, start a fresh session.
 - **Codex** uses a private app-server process and an ephemeral thread. It checks ChatGPT sign-in, included usage, visible models, local policy and available tools. It rechecks before sending. The picker does not intercept an existing Codex session. The pilot accepts read-only or workspace-write threads, declines new approval requests and never increases file permissions. File creation requires an existing workspace-write setting. A missing or cached search setting does not count as live search. The picker closes after one task.
-- **Claude Code** checks first-party sign-in. Enter the aliases shown as included in your own `/model` picker and the tools available to those aliases. The advisor prints the suggested command. Apply it and submit the task yourself inside Claude Code. Account sign-in alone cannot prove availability of individual aliases. No Claude token or model prompt passes through the router to a provider.
+- **Claude Code** checks first-party sign-in. Enter the aliases shown as included in your own `/model` picker and the tools available to those aliases. The advisor prints the suggested command. Apply it and submit the task yourself inside Claude Code. Account sign-in alone cannot prove availability of individual aliases. With `--verify`, the picker asks for confirmation before passing the task to the signed-in native Claude Code client for one text-only run.
 
 The Pi and Codex pilot has provisional profiles for GPT-6 Luna, GPT-6.1 Sol, GPT-6.2 Sol and GPT-6.3 Astra. Additional IDs remain excluded until reviewed. For Codex and Claude, the pilot caps estimated context at 64k tokens and reserves 16k for instructions and output. Pi uses the host-reported context. Only text is entered through these pickers. Use the native host for attachments.
 
 **Failure behavior.** Invalid selections, expired prompts, unavailable tools and stale choices stop the request. Review-flagged tasks require the native host for execution. Risk detection uses English rules and can miss real risks. Always review permissions and the task. A failed or interrupted turn may already have done work. Check the workspace before starting again. The router never retries a sent task automatically. The host may perform its own retries.
 
-**Verification.** Live checks with Pi 1.10.0 and Codex CLI 0.178.0 reached GPT-6 Luna. Codex with `--search` reported a completed web search on GPT-6.1 Sol. The same search requirement blocked submission when live search was unavailable. The Claude Code 2.1.346 advisor returned a Sonnet handoff and a separate native Sonnet request succeeded. These checks cover routing and submission only. One Pi response exceeded the requested word count. The automated suite simulates submission, errors and approval handling. See [adapter tests](test/live.test.js), [stdio tests](test/transport.test.js) and [pilot scenarios](SCENARIOS.md).
+**Live verification hooks, 19 December 2026.** On synthetic business data, Codex Luna passed overdue invoice extraction and Sol passed inventory reconciliation. Pi Luna passed bin sorting and missed two orders needing shipping labels. The hooks recorded three passes and one failure in temporary history. An earlier Pi run was ignored before a system-message handling fix. Claude Code hit its usage limit and produced no score. Its successful completion path was tested with simulated responses. These checks exercise the integrations and do not establish model rankings.
+
+**Earlier verification.** Live checks with Pi 1.10.0 and Codex CLI 0.178.0 reached GPT-6 Luna. Codex with `--search` reported a completed web search on GPT-6.1 Sol. The same search requirement blocked submission when live search was unavailable. The Claude Code 2.1.346 advisor returned a Sonnet handoff and a separate native Sonnet request succeeded. These checks cover routing and submission only. One Pi response exceeded the requested word count. The automated suite simulates submission, errors and approval handling. See [adapter tests](test/live.test.js), [stdio tests](test/transport.test.js) and [pilot scenarios](SCENARIOS.md).
 
 ## Offline demo
 

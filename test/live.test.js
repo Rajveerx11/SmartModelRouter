@@ -14,6 +14,7 @@ import marketing from "../examples/team-marketing.json" with {type:"json"};
 import { claudeSession, runClaude } from "../dist/claude.js";
 
 // Each test opts in explicitly, independent of the launching shell.
+delete process.env.SMR_VERIFIER;
 delete process.env.SMR_TEAM_CONFIG;
 delete process.env.SMR_MANAGED_CONFIG;
 
@@ -222,14 +223,16 @@ function piSession() {
     },
   };
   let handler;
+  const events = {};
   const pi = {
+    on(name, fn) { events[name] = fn; },
     getActiveTools:()=>["write","web_search"],
     registerCommand(name, command) { assert.equal(name,"smart"); handler=command.handler; },
     async setModel(m) { switches.push(m.id); ctx.model=m; return true; },
     sendUserMessage(text,options) { sent.push({text,options}); },
   };
   smart(pi);
-  return {pi,ctx,models,sent,switches,messages,run:(text=draft)=>handler(text,ctx)};
+  return {pi,ctx,models,sent,switches,messages,events,run:(text=draft)=>handler(text,ctx)};
 }
 
 test("Pi uses the scoped registry, keeps an eligible active model and submits once", async () => {
@@ -673,4 +676,107 @@ test("Codex learns only repeated completed choices, without ratings or prompt st
   assert.doesNotMatch(await runPicker(meeting),selected);
   const {readFileSync} = await import("node:fs");
   assert.ok(!readFileSync(join(root,"smart-model-router","feedback.sqlite")).includes("PrivateSupplier"));
+});
+
+test("Codex and Pi outcome hooks bind only the submitted model and do not infer success",async t=>{
+  const {openHistory}=await import("../dist/history.js");
+  const root=mkdtempSync(join(tmpdir(),"smr-hook-"));
+  const old=process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME=root;
+  t.after(()=>{
+    if(old===undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME=old;
+    rmSync(root,{recursive:true,force:true});
+  });
+  const history=openHistory(root);
+  t.after(history.close);
+  const log=[];
+  const host=qualityHost();
+  const start=host.results["turn/start"];
+  host.results["turn/start"]=()=>{
+    host.notify("thread/tokenUsage/updated",{turnId:"turn",tokenUsage:{total:{
+      inputTokens:80,outputTokens:10,cachedInputTokens:0,totalTokens:90
+    }}});
+    return start();
+  };
+  const answers=["included",draft,"2","send"];
+  await runCodex(host,async()=>answers.shift(),s=>log.push(s),false,history,undefined,
+    {learn:false,feedback:false,outcomes:true});
+  const pi=piSession();
+  await pi.run("--outcomes "+draft);
+  assert.equal(pi.sent[0].text,draft);
+  assert.deepEqual(history.outcomes.stats(),[]);
+  for (const [lines,harness,model] of [[log,"codex",sol],[pi.messages,"pi",luna]]) {
+    const hook=JSON.parse(lines.find(line=>line.startsWith("Outcome hook ")).slice(13));
+    assert.equal(hook.harness,harness);
+    assert.equal(hook.model,"openai-codex/"+model);
+    if(harness==="codex") assert.equal(hook.totalTokens,90);
+    const report={...hook,status:"completed",checks:{passed:4,failed:0}};
+    assert.throws(()=>history.outcomes.record({...report,model:"openai-codex/"+astra}));
+    assert.equal(history.outcomes.record(report).outcome,"pass");
+  }
+  assert.equal(history.outcomes.stats().length,2);
+  assert.deepEqual(history.ratings(),[]);
+});
+
+function checkHistory(t) {
+  const dir = mkdtempSync(join(tmpdir(),"smr-verify-"));
+  const old = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = dir;
+  t.after(() => {
+    if (old === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = old;
+    rmSync(dir,{recursive:true,force:true});
+  });
+  return dir;
+}
+
+test("Codex checks only the completed turn's final answer, ignores commentary and keeps the reference private",async t=>{
+  const {openHistory}=await import("../dist/history.js");
+  const history=openHistory(checkHistory(t));
+  t.after(history.close);
+  for (const reference of ["text:answer","text:private-reference",""]) {
+    const host=fakeServer();
+    const start=host.results["turn/start"];
+    host.results["turn/start"]=()=>{
+      host.notify("item/completed",{turnId:"turn",item:{type:"agentMessage",phase:"commentary",text:"draft"}});
+      return start();
+    };
+    const inputs=[luna,draft,"1",reference,"send"];
+    const log=[];
+    await runCodex(host,async()=>inputs.shift(),s=>log.push(s),false,history,undefined,
+      {learn:false,feedback:false,outcomes:true,verify:true});
+    assert.equal(host.turns().length,reference?1:0);
+    assert.ok(!JSON.stringify(host.calls).includes("private-reference"));
+    assert.ok(!log.some(line=>line.startsWith("Outcome hook")));
+  }
+  assert.equal(history.outcomes.stats()[0].passed,1);
+  assert.equal(history.outcomes.stats()[0].runs,2);
+});
+
+test("Pi checks once at settlement and ignores aborts, steering, reroutes and stale sessions",async t=>{
+  const {openHistory}=await import("../dist/history.js");
+  const history=openHistory(checkHistory(t));
+  t.after(history.close);
+  for (const mode of ["correct","wrong","abort","steer","reroute","stale","truncated","wrong task","shutdown"]) {
+    const h=piSession();
+    h.ctx.ui.input=async title=>title.startsWith("Expected")?'[7,9,16]':luna;
+    const task="Sort warehouse bins 16,7,9.";
+    await h.run("--verify "+task);
+    assert.deepEqual(h.sent.map(s=>s.text),[task]);
+    const emit=message=>h.events.message_end({message},h.ctx);
+    emit({role:"system",content:"instructions"});
+    emit({role:"user",content:mode==="wrong task"?"another task":task});
+    if(mode==="steer") emit({role:"user",content:"additional instruction"});
+    emit({role:"assistant",provider:"openai-codex",model:mode==="reroute"?astra:luna,
+      content:[{type:"text",text:mode==="wrong"?"[]":"[7,9,16]"}],usage:{totalTokens:42},
+      stopReason:mode==="truncated"?"length":"stop"});
+    if(mode==="shutdown") h.events.session_shutdown();
+    if(mode==="stale") h.ctx.sessionManager.getSessionId=()=>"different";
+    const before=history.outcomes.stats()[0]?.runs ?? 0;
+    for(let i=0;i<2;i++) await h.events.agent_settled({aborted:mode==="abort"},h.ctx);
+    assert.equal(history.outcomes.stats()[0]?.runs,before+Number(["correct","wrong"].includes(mode)),mode);
+  }
+  assert.equal(history.outcomes.stats()[0].passed,1);
+  assert.equal(history.outcomes.stats()[0].totalTokens,42);
 });

@@ -69,7 +69,30 @@ async function demo(catalog: "claude" | "gpt") {
 }
 
 const [command, catalog = "claude"] = process.argv.slice(2);
-if (command === "policy-serve") {
+if (command === "demo" && catalog === "outcomes" && process.argv.length === 4) {
+  const { demoOutcomes } = await import("./demo-outcomes.js");
+  try {
+    await demoOutcomes();
+  } catch {
+    console.error("Cannot run the offline demo. Check personal mode and temporary storage.");
+    process.exitCode = 1;
+  }
+} else if (["route","outcome","outcomes","verify"].includes(command ?? "") && process.argv.length === 3) {
+  try {
+    const { openLearner } = await import("./learning.js");
+    const input = command === "outcomes" ? undefined : JSON.parse(await readInput());
+    const learner = openLearner();
+    try {
+      const output = command === "route" ? learner.route(input) :
+        command === "verify" ? await learner.verify(input) :
+        command === "outcome" ? learner.record(input) : learner.stats();
+      console.log(JSON.stringify(output));
+    } finally { learner.close(); }
+  } catch {
+    console.error(JSON.stringify({error:"LEARNING_UNAVAILABLE",message:"Check personal mode, local storage, input and one-use ticket."}));
+    process.exitCode = 1;
+  }
+} else if (command === "policy-serve") {
   const { createPolicyService } = await import("./managed.js");
   const fail = () => {
     console.error("Cannot start policy service. Check configuration, TLS files and listening address.");
@@ -108,6 +131,12 @@ if (command === "policy-serve") {
     console.error("Feedback unavailable. Check local storage, ticket age, model and whether this rating was already recorded.");
     process.exitCode = 1;
   }
+} else if (command === "pi" && process.argv.length === 3) {
+  const { spawn } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const pi = spawn("pi", ["-e", fileURLToPath(new URL("./pi.js", import.meta.url))], {stdio:"inherit"});
+  pi.on("error", () => { console.error("Cannot launch Pi. Check that pi is installed."); process.exitCode = 1; });
+  pi.on("exit", code => { process.exitCode = code ?? 1; });
 } else if (command === "codex" || command === "claude") {
   const { terminal } = await import("./terminal.js");
   await terminal(command, process.argv.slice(3));
@@ -126,6 +155,6 @@ if (command === "policy-serve") {
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback] [--learn]  |  smr claude [--check] [--feedback]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
+  console.error("Usage: smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
   process.exitCode = 2;
 }

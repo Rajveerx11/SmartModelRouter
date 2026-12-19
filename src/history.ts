@@ -1,3 +1,4 @@
+import { outcomeStore } from "./outcomes.js";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +16,7 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
   const directory = join(root, "smart-model-router");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(directory, "feedback.sqlite"));
+  let outcomes;
   try {
     db.exec(`
       PRAGMA busy_timeout = 2000;
@@ -30,6 +32,7 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
         id TEXT PRIMARY KEY, bucket TEXT NOT NULL, models TEXT NOT NULL, created INTEGER NOT NULL
       );
     `);
+    outcomes = outcomeStore(db);
     db.prepare("DELETE FROM preferences WHERE updated < ?").run(Date.now() - preferenceLifetime);
     db.prepare("DELETE FROM pending WHERE created < ?").run(Date.now() - 7 * day);
     db.prepare("DELETE FROM ratings WHERE rated < ?").run(Date.now() - 90 * day);
@@ -42,6 +45,7 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
   }
   return {
     close: () => db.close(),
+    outcomes,
     save,
     preferred(bucket: string, baseline: string) {
       const row = db.prepare(`SELECT model FROM preferences
@@ -98,7 +102,7 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
       }
     },
     reset() {
-      db.exec("BEGIN IMMEDIATE; DELETE FROM pending; DELETE FROM ratings; DELETE FROM preferences; COMMIT;");
+      db.exec("BEGIN IMMEDIATE; DELETE FROM pending; DELETE FROM ratings; DELETE FROM preferences; DELETE FROM outcomes; DELETE FROM outcome_pending; COMMIT;");
     },
   };
 }
@@ -125,7 +129,7 @@ export function feedbackCommand(args: string[]) {
       for (const [group,s] of groups) console.log(group, " · ", s.pass, "passed,", s.fail, "failed");
     } else if (command === "reset" && id === "--confirm" && args.length === 2) {
       history.reset();
-      console.log("Cleared local ratings, preferences and pending feedback.");
+      console.log("Cleared local ratings, preferences, outcomes and pending feedback.");
     } else if (command === "rate" && id && (outcome === "pass" || outcome === "fail") &&
         (args.length === 3 || args.length === 4)) {
       history.rate(id,outcome,model);

@@ -1,10 +1,12 @@
+import { prepareCheck, finishCheck } from "./verification.js";
+import { choiceBucket } from "./feedback.js";
 import type { LiveTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { check } from "./live.js";
+import { check, HostError } from "./live.js";
 import { recommend, type Request, type State } from "./router.js";
 import type { Ask } from "./codex.js";
 
@@ -27,8 +29,31 @@ async function session() {
   return claudeSession(JSON.parse(stdout));
 }
 
-// Native handoff only. No prompts or Claude credentials cross into another client.
-export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnly = false, history?: History, team?: LiveTeam) {
+// Use the signed-in native client only after confirmation. Pass the task on
+// stdin. Multiple billed models or an unexpected model make attribution unsafe.
+async function submitClaude(alias: string, text: string, signal?: AbortSignal) {
+  const child = promisify(execFile)("claude", [
+    "-p", "--model", alias, "--output-format", "json", "--no-session-persistence",
+    "--safe-mode", "--tools", "", "--strict-mcp-config", "--permission-mode", "dontAsk",
+  ], {timeout:180_000, maxBuffer:2_097_152, signal, encoding:"utf8"});
+  child.child.stdin?.on("error", () => {});
+  child.child.stdin?.end(text);
+  const {stdout} = await child.catch(error => {
+    const limited = /hit your .*limit|rate.limit|usage limit/i.test(error.stdout ?? "");
+    throw new HostError(limited ? "Claude usage limit reached. No result recorded."
+      : "Claude did not confirm completion. No result recorded or automatic retry.");
+  });
+  const response = z.object({
+    type:z.literal("result"), subtype:z.literal("success"), is_error:z.literal(false),
+    result:z.string(), modelUsage:z.record(z.string(),z.unknown()).optional(),
+    stop_reason:z.string().nullish(),
+  }).parse(JSON.parse(stdout));
+  const models = Object.keys(response.modelUsage ?? {});
+  const matched = models.length === 1 && new RegExp("^claude-" + alias + "(?:-|$)").test(models[0]!);
+  return {answer:response.result, verified:matched && response.stop_reason === "end_turn"};
+}
+
+export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnly = false, history?: History, team?: LiveTeam, outcomes = false, verify = false, signal?: AbortSignal) {
   check(!team || !history, "Personal feedback is unavailable in team mode.");
   const initial = await session();
   print("Claude Code subscription detected. Verify access and usage credits in /model.");
@@ -41,9 +66,9 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
   if (!answer) return;
   const ids = [...new Set(answer.split(/[ ,]+/))];
   check(ids.every(id => allowed.includes(id)), "Unknown or restricted alias. Check /model.");
-  const tools = (await ask("Which tools are enabled for these aliases? Enter search, write, both or neither")).trim();
+  const tools = verify ? "neither" : (await ask("Which tools are enabled for these aliases? Enter search, write, both or neither")).trim();
   check(["search","write","both","neither"].includes(tools), "Tool access unconfirmed. Cancelled.");
-  const text = (await ask("Task for local advice only")).trim();
+  const text = (await ask(verify ? "Task for a text-only Claude Code run" : "Task for local advice only")).trim();
   if (!text) return;
   const request: Request = {
     version: 1, requestId: "claude-handoff", harness: "claude-code", allowedProviders: ["anthropic"],
@@ -55,7 +80,10 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
     task: { text, contextTokens: Buffer.byteLength(text) + 16384 },
   };
   check(initial === await session(), "Claude account changed. Start again.");
-  const result = team ? (await team.prepare(request, initial)).result : recommend(request, history?.ratings());
+  const ratings = history?.ratings();
+  const initialResult = team ? (await team.prepare(request, initial)).result : recommend(request, ratings);
+  const result = outcomes && history && initialResult.decision === "recommend"
+    ? history.outcomes.suggest(initialResult, text, ratings) : initialResult;
   print(result.reason);
   if (result.decision !== "recommend") return;
   if (team && result.reviewRequired) {
@@ -66,10 +94,34 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
     print("Preview only. Capability restrictions require a managed host. Suggested alias: " + result.model.split("/")[1]);
     return;
   }
+  if (verify) {
+    check(history && result.feedbackBucket && !team, "Task is ineligible for verification. Nothing sent.");
+    const keys = [result.model, ...result.alternatives];
+    keys.forEach((key,i) => print((i+1) + ". " + key + (i ? "" : " (recommended)")));
+    const choice = (await ask("Choose a model by number, or Enter to cancel")).trim();
+    const model = keys.find((_,i) => String(i+1) === choice);
+    if (!model) return;
+    const checker = await prepareCheck(text, ask);
+    if (!checker) return;
+    if ((await ask("Claude Code · " + model + " · no tools. Type send to submit once")).trim() !== "send") return;
+    check(initial === await session(), "Claude account changed. Nothing sent.");
+    const run = await submitClaude(model.split("/")[1]!, text, signal);
+    print(run.answer.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""));
+    const outcome = await finishCheck(history, {
+      harness:"claude-code", model, bucket:result.feedbackBucket, task:text, verify:checker,
+    }, run.verified ? run.answer : undefined, {toolCalls:0});
+    print("Verification " + outcome);
+    return;
+  }
   print("Risk: " + result.state.risk + ". Select inside Claude Code before submitting your task:");
   [result.model, ...result.alternatives].forEach((key, i) =>
     print("/model " + key.split("/")[1] + (i === 0 ? " (recommended)" : "")));
   if (history && result.feedbackBucket) {
+    if (outcomes) {
+      const ticket = history.outcomes.issue(choiceBucket(result.feedbackBucket,text),[result.model,...result.alternatives]);
+      print("Outcome hook " + JSON.stringify({ticket,harness:"claude-code"}));
+      return;
+    }
     const id = history.ticket(result.feedbackBucket, [result.model, ...result.alternatives]);
     print("After completing the task, rate the alias you used from the router directory.");
     print("npm run feedback -- rate " + id + " <pass|fail> <alias>");
