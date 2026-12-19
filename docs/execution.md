@@ -21,7 +21,7 @@ This path is optional. The existing pickers and `smr policy-serve` do not send p
 }
 ```
 
-3. For Claude Code, follow the [worker setup](provider.md). For a custom adapter, import the service in the trusted process that owns the provider connection. Supply an implementation of `ExecutionHost`. The following example assumes your application already provides a `sessions` object.
+3. For a built-in worker, follow the [Claude Code setup](provider.md) or the [Codex setup and compatibility warning](codex-provider.md). For a custom adapter, import the service in the trusted process that owns the provider connection. Supply an implementation of `ExecutionHost`. The following example assumes your application already provides a `sessions` object.
 
 ```js
 import { createExecutionService } from "smart-model-router/execution";

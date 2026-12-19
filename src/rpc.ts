@@ -19,10 +19,15 @@ export class CodexServer implements Server {
   onNotice?: Server["onNotice"];
   onDisconnect?: Server["onDisconnect"];
 
-  constructor(search = false) {
+  constructor(search = false, worker?: {
+    executable: string; cwd: string; env: NodeJS.ProcessEnv; overrides: string[];
+  }) {
     const args = ["app-server", "--stdio"];
     if (search) args.push("-c", 'web_search="live"');
-    this.child = spawn("codex", args, { stdio: ["pipe", "pipe", "ignore"] });
+    if (worker) args.push("--strict-config", ...worker.overrides.flatMap(value => ["-c", value]));
+    this.child = spawn(worker?.executable ?? "codex", args, {
+      cwd: worker?.cwd, env: worker?.env, stdio: ["pipe", "pipe", "ignore"],
+    });
     this.child.on("error", () => this.close());
     this.child.on("close", () => this.close());
     this.child.stdin.on("error", () => this.close());
@@ -36,6 +41,8 @@ export class CodexServer implements Server {
           if (msg.id == null) {
             this.onNotice?.({ method: msg.method, params: msg.params });
           } else {
+            // No server-initiated action is valid on the managed text-only path.
+            if (worker) return this.close();
             // The pilot never grants permissions on behalf of the user.
             const approval = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].includes(msg.method);
             this.write(approval
@@ -55,9 +62,13 @@ export class CodexServer implements Server {
     });
   }
 
-  async initialize() {
-    await this.call("initialize", { clientInfo: { name: "smr", title: "Smart Model Router", version: "0.2.0" } });
+  async initialize(experimentalApi = false) {
+    const info = await this.call("initialize", {
+      clientInfo: { name: "smr", title: "Smart Model Router", version: "0.2.0" },
+      ...(experimentalApi ? { capabilities: { experimentalApi: true } } : {}),
+    });
     this.write({ method: "initialized" });
+    return info;
   }
 
   private write(frame: object) {

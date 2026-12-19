@@ -109,12 +109,14 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     console.error(JSON.stringify({error:"EXECUTION_UNAVAILABLE",message:"Check the host before retrying. No automatic replay."}));
     process.exitCode = 1;
   }
-} else if (command === "claude-identity" && process.argv.length === 5) {
+} else if ((command === "claude-identity" || command === "codex-identity") && process.argv.length === 5) {
   try {
-    const { claudeIdentity } = await import("./managed-claude.js");
-    console.log(JSON.stringify(await claudeIdentity(catalog, process.argv[4]!)));
+    const enroll = command === "codex-identity"
+      ? (await import("./managed-codex.js")).codexIdentity
+      : (await import("./managed-claude.js")).claudeIdentity;
+    console.log(JSON.stringify(await enroll(catalog, process.argv[4]!)));
   } catch {
-    console.error("Cannot verify Claude login. Check absolute paths, account and subscription.");
+    console.error("Cannot verify provider login. Check absolute paths, account and subscription.");
     process.exitCode = 1;
   }
 } else if (command === "execution-serve" && process.argv.length === 4) {
@@ -123,8 +125,12 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     process.exitCode = 1;
   };
   try {
-    const { createClaudeService } = await import("./managed-claude.js");
-    const { server, host, port } = createClaudeService(catalog);
+    const { readJson } = await import("./managed.js");
+    const worker = readJson(catalog);
+    const create = worker && typeof worker === "object" && "codexPath" in worker
+      ? (await import("./managed-codex.js")).createCodexService
+      : (await import("./managed-claude.js")).createClaudeService;
+    const { server, host, port } = create(catalog);
     server.on("error", fail);
     server.listen(port, host, () => {
       const address = server.address();
@@ -194,6 +200,6 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
+  console.error("Usage: smr codex-identity EXECUTABLE HOME | smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
   process.exitCode = 2;
 }

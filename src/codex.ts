@@ -7,10 +7,11 @@ import { createHash } from "node:crypto";
 import { offer, permittedCatalog, teamStop, assertFresh, candidate, check, choices, HostError, inclusionPrompt, modelId, type Catalog } from "./live.js";
 import type { Notice, Server } from "./rpc.js";
 
+export const codexPlan = z.enum([
+  "go", "plus", "pro", "prolite", "promax", "team", "business", "enterprise", "edu", "edu_plus", "edu_pro",
+]);
 const account = z.object({
-  account: z.object({ type: z.literal("chatgpt"), planType: z.enum([
-    "go", "plus", "pro", "prolite", "promax", "team", "business", "enterprise", "edu", "edu_plus", "edu_pro",
-  ]) }),
+  account: z.object({ type: z.literal("chatgpt"), planType: codexPlan }),
   userId: z.string().min(1),
 });
 const limits = z.object({
@@ -37,10 +38,15 @@ const page = z.object({
 });
 
 export async function discover(server: Server): Promise<Catalog> {
+  return (await readCodexCatalog(server, process.cwd())).catalog;
+}
+
+export async function readCodexCatalog(server: Server, cwd: string) {
   const identity = account.safeParse(await server.call("account/read", { refreshToken: false }));
   check(identity.success,
     "Sign in to a supported ChatGPT subscription with Codex. API keys are excluded.");
-  const { config: settings } = config.parse(await server.call("config/read", { cwd: process.cwd() }));
+  const configuration = await server.call("config/read", { cwd });
+  const { config: settings } = config.parse(configuration);
   const policy = requirements.parse(await server.call("configRequirements/read")).requirements;
   check((settings.model_provider ?? "openai") === "openai" && (policy?.modelProvider ?? "openai") === "openai" &&
     policy?.allowedModelProviders?.includes("openai") !== false && policy?.allowedLoginMethods?.includes("chatgpt") !== false &&
@@ -75,9 +81,14 @@ export async function discover(server: Server): Promise<Catalog> {
   } while (cursor !== null);
   check(new Set(models.map(m => m.key)).size === models.length, "Ambiguous Codex catalog.");
   const session = createHash("sha256").update(JSON.stringify([identity.data, usage.data.accountId, settings, policy])).digest("hex");
-  return {
+  const catalog: Catalog = {
     harness: "codex", session, historyTokens: 0, active: active ? "openai-codex/" + active : undefined,
     models: models.sort((a, b) => a.key.localeCompare(b.key)),
+  };
+  return {
+    catalog, configuration, limits: usage.data.rateLimits,
+    subscriptionType: identity.data.account.planType,
+    identity: createHash("sha256").update(JSON.stringify([identity.data.userId, usage.data.accountId])).digest("hex"),
   };
 }
 

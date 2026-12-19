@@ -25,6 +25,8 @@ export interface ExecutionHost {
   // tool-free session, exact model, and no fallback or automatic retries.
   execute(job: {
     principal: Principal;
+    // Revalidate the grant just before sending text after asynchronous provider setup.
+    assertCurrent(): void;
     model: string;
     text: string;
     session: string;
@@ -168,7 +170,11 @@ export function createExecutionService(path: string, host: ExecutionHost, audit:
         await Promise.race([host.inspect(principal, signal), aborted]),
       );
       // Re-check directory and policy after discovery, immediately before dispatch.
-      if (JSON.stringify(access()) !== JSON.stringify(grant)) throw new Error();
+      const assertCurrent = () => {
+        signal.throwIfAborted();
+        if (JSON.stringify(access()) !== JSON.stringify(grant)) throw new Error();
+      };
+      assertCurrent();
       const text = input.action === "preview" ? input.text : saved!.text;
       const snapshot: TeamSnapshot = {
         scope: grant.scope,
@@ -207,7 +213,7 @@ export function createExecutionService(path: string, host: ExecutionHost, audit:
       selected = model;
       log(trace, "submitted", model);
       submitted = true;
-      const result = await Promise.race([host.execute({ principal, model, text, session, signal }), aborted]);
+      const result = await Promise.race([host.execute({ principal, assertCurrent, model, text, session, signal }), aborted]);
       if (
         result.model !== model ||
         typeof result.output !== "string" ||
