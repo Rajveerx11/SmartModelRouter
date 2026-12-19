@@ -1,7 +1,8 @@
+import type { LiveTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { advise, assertFresh, candidate, check, choices, HostError, inclusionPrompt, modelId, type Catalog } from "./live.js";
+import { offer, permittedCatalog, teamStop, assertFresh, candidate, check, choices, HostError, inclusionPrompt, modelId, type Catalog } from "./live.js";
 import type { Notice, Server } from "./rpc.js";
 
 const account = z.object({
@@ -161,28 +162,37 @@ export async function sendOnce(server: Server, threadId: string, model: string, 
 export type Ask = (question: string) => Promise<string>;
 type Print = (text: string) => void;
 
-export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History) {
+export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History, team?: LiveTeam) {
+  check(!team || !history, "Personal feedback is unavailable in team mode.");
   const before = await discover(server);
+  const catalog = permittedCatalog(before, team);
   if (inspectOnly) {
     print("Codex subscription detected. Profiled candidates (per-model inclusion unverified):");
-    for (const m of before.models) print(modelId(m.key) + " · live search " + !!m.webSearch + " · write " + !!m.fileWrite);
+    for (const m of catalog.models) print(modelId(m.key) + " · live search " + !!m.webSearch + " · write " + !!m.fileWrite);
+    if (team?.previewOnly) print("Capability restrictions active. Preview only.");
     return;
   }
-  const answer = (await ask(inclusionPrompt(before))).trim();
+  const answer = (await ask(inclusionPrompt(catalog))).trim();
   if (!answer) return;
   let text = (await ask("Task")).trim();
   if (!text) return;
   const ratings = history?.ratings();
-  let result = advise(before, text, answer, undefined, ratings);
-  while (result.decision === "clarify") {
-    const more = (await ask(result.reason)).trim();
+  let pending = offer(catalog, text, answer, team, ratings);
+  while (pending.result.decision === "clarify") {
+    const more = (await ask(pending.result.reason)).trim();
     if (!more) return;
     text += "\n" + more;
-    result = advise(before, text, answer, undefined, ratings);
+    pending = offer(catalog, text, answer, team, ratings);
   }
+  const { result } = pending;
   print(result.reason);
   if (result.code === "WEB_SEARCH_REQUIRED") print("If allowed, start Codex Smart mode with --search for live search.");
   if (result.decision !== "recommend") return;
+  const stop = teamStop(team, result.reviewRequired);
+  if (stop) {
+    print(stop + " Suggested model: " + modelId(result.model));
+    return;
+  }
   if (result.state.image) {
     print("Attach the image in native Codex. The text-only picker did not submit this task.");
     return;
@@ -198,6 +208,7 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     print("Review required. Use the native Codex UI for this task. Nothing sent.");
     return;
   }
+  team?.assertCurrent();
   const opened = thread.parse(await server.call("thread/start", { model, ephemeral: true, cwd: process.cwd() }));
   check(opened.model === model && (!opened.serviceTier || opened.serviceTier === "default"),
     "Codex selected a different model or service tier. Nothing sent.");
@@ -207,6 +218,7 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     ". Extra permission requests will be declined. Type send to submit once");
   if (confirmation.trim() !== "send") return;
   assertFresh(before, await discover(server));
+  pending.confirm?.(selected.key);
   await sendOnce(server, opened.thread.id, model, text, print);
   if (history && result.feedbackBucket) {
     try {

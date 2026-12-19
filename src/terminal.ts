@@ -1,3 +1,4 @@
+import { openTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
@@ -27,6 +28,9 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
   };
   try {
     check(flags.every(f => f === "--feedback" || f === "--check" || (host === "codex" && f === "--search")), "Unsupported live option.");
+    const team = openTeam();
+    check(!team || !flags.includes("--feedback"), "Personal feedback is unavailable in team mode.");
+    if (team) console.log("Team mode · " + team.label);
     check(rl || inspectOnly, "Live selection requires an interactive terminal. Use --check for discovery only.");
     if (!inspectOnly && flags.includes("--feedback")) {
       try {
@@ -36,10 +40,10 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
         console.error("Local feedback unavailable. Using the default rules.");
       }
     }
-    if (host === "claude") return await runClaude(ask, console.log, inspectOnly, history);
+    if (host === "claude") return await runClaude(ask, console.log, inspectOnly, history, team);
     server = new CodexServer(flags.includes("--search"));
     await server.initialize();
-    await runCodex(server, ask, console.log, inspectOnly, history);
+    await runCodex(server, ask, console.log, inspectOnly, history, team);
   } catch (error) {
     console.error(controller.signal.aborted || (error instanceof Error && error.name === "AbortError")
       ? "Cancelled or timed out. No automatic retry." : message(error));

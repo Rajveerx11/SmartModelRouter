@@ -4,7 +4,7 @@ Smart mode recommends a model locally and waits for your choice. The pilot conne
 
 ## Evaluation results
 
-![Terminal screenshot showing 72 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 78 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+.
 
@@ -46,7 +46,16 @@ Use Node.js 22.13+ and the host's own sign-in. Run `npm ci` once in the project.
 
 Run `npm run demo:team` to see how the same task routes for marketing and engineering in two simulated catalogs. The [example policy](examples/team-policy.json) limits available models, restricts tools and requires review on selected projects.
 
-Use the [team guide](docs/team.md) to test a policy with your own routing request or integrate the selection check in a trusted host. This pilot is local. It leaves personal pickers and feedback history alone.
+To try the same policy with a connected account, run one of these checks from the project root. Neither sends a prompt.
+
+```sh
+SMR_TEAM_CONFIG=examples/team-marketing.json npm run codex -- --check
+SMR_TEAM_CONFIG=examples/team-marketing.json npm run claude -- --check
+```
+
+Remove `-- --check` to open the picker. For Pi, run `SMR_TEAM_CONFIG=examples/team-marketing.json npm run pi` and enter `/smart`. The [marketing example](examples/team-marketing.json) limits GPT choices to Luna and Sol and Claude suggestions to Haiku and Sonnet. Access still depends on your plan.
+
+Team mode stops for review, disables personal ratings and keeps capability-restricted projects in preview. Claude Code stays manual. See the [team guide](docs/team.md) for setup and enforcement limits.
 
 ## Local feedback
 

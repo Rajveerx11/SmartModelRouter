@@ -1,3 +1,4 @@
+import type { LiveTeam } from "./live-team.js";
 import { randomUUID } from "node:crypto";
 import { recommend, type Rating, type Request, type State } from "./router.js";
 
@@ -57,15 +58,37 @@ export function inclusionPrompt(catalog: Catalog) {
     "\nConfirm plan access without extra credits. Type included for all, or enter only included IDs. Enter cancels.";
 }
 
-export function advise(catalog: Catalog, text: string, answer: string, previous?: State, ratings?: readonly Rating[]) {
-  const request: Request = {
+export function permittedCatalog(catalog: Catalog, team: LiveTeam): Catalog {
+  if (!team) return catalog;
+  team.assertCurrent();
+  const models = catalog.models.filter(m => team.allows(m.key));
+  check(models.length, "No profiled models are permitted for this team and session.");
+  return { ...catalog, models };
+}
+
+function liveRequest(catalog: Catalog, text: string, answer: string, previous?: State): Request {
+  return {
     version: 1, requestId: randomUUID(), harness: catalog.harness,
     active: catalog.active, allowedProviders: ["openai-codex"],
     models: includedModels(catalog, answer),
     // Conservative prompt estimate plus headroom for system instructions and output.
     task: { text, contextTokens: catalog.historyTokens + Buffer.byteLength(text) + 16384, previous },
   };
-  return recommend(request, ratings);
+}
+
+export function advise(catalog: Catalog, text: string, answer: string, previous?: State, ratings?: readonly Rating[]) {
+  return recommend(liveRequest(catalog, text, answer, previous), ratings);
+}
+
+export function offer(catalog: Catalog, text: string, answer: string, team: LiveTeam, ratings?: readonly Rating[]) {
+  if (!team) return { result: advise(catalog, text, answer, undefined, ratings), confirm: undefined };
+  return team.prepare(liveRequest(catalog, text, answer), catalog.session);
+}
+
+export function teamStop(team: LiveTeam, review: boolean) {
+  if (!team) return;
+  if (review) return "Team mode requires review. Selection stopped.";
+  if (team.previewOnly) return "Preview only. This host cannot enforce the team's capability restrictions.";
 }
 
 type Recommendation = Extract<ReturnType<typeof recommend>, { decision: "recommend" }>;

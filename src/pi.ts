@@ -1,5 +1,6 @@
+import { openTeam } from "./live-team.js";
 import type { History } from "./history.js";
-import { advise, assertFresh, candidate, check, choices, inclusionPrompt, message, modelId, type Catalog } from "./live.js";
+import { offer, permittedCatalog, teamStop, assertFresh, candidate, check, choices, inclusionPrompt, message, modelId, type Catalog } from "./live.js";
 
 // Narrow public Pi extension surface. Pi supplies the runtime, including auth.
 type Model = { id: string; provider: string; api: string; baseUrl: string; contextWindow: number; input: string[] };
@@ -61,10 +62,11 @@ function snapshot(pi: Pi, ctx: Context) {
     session: JSON.stringify([ctx.sessionManager.getSessionId(), ctx.sessionManager.getLeafId(), tools]),
     historyTokens: tokens, models,
   };
-  return { catalog, available };
+  return { catalog, available, tools };
 }
 
 export default function smart(pi: Pi) {
+  const setting = process.env.SMR_TEAM_CONFIG;
   let running = false;
   pi.registerCommand("smart", {
     description: "Recommend a subscription model. Switch or send only after confirmation.",
@@ -74,9 +76,13 @@ export default function smart(pi: Pi) {
       running = true;
       let history: History | undefined;
       try {
+        const team = openTeam(setting);
+        if (team) ctx.ui.notify("Team mode · " + team.label);
         const before = snapshot(pi, ctx).catalog;
+        const catalog = permittedCatalog(before, team);
         const feedback = /^--feedback(?:\s+|$)/;
         if (feedback.test(args)) {
+          check(!team, "Personal feedback is unavailable in team mode.");
           args = args.replace(feedback, "");
           try {
             history = (await import("./history.js")).openHistory();
@@ -86,17 +92,20 @@ export default function smart(pi: Pi) {
         }
         let text = (args || await ctx.ui.input("Task for Smart mode", "", timeout))?.trim();
         if (!text) return;
-        const answer = await ctx.ui.input(inclusionPrompt(before), "included or model IDs", timeout);
+        const answer = await ctx.ui.input(inclusionPrompt(catalog), "included or model IDs", timeout);
         if (!answer?.trim()) return;
         const ratings = history?.ratings();
-        let result = advise(before, text, answer, undefined, ratings);
-        while (result.decision === "clarify") {
-          const detail = await ctx.ui.input(result.reason, "", timeout);
+        let pending = offer(catalog, text, answer, team, ratings);
+        while (pending.result.decision === "clarify") {
+          const detail = await ctx.ui.input(pending.result.reason, "", timeout);
           if (!detail?.trim()) return;
           text += "\n" + detail;
-          result = advise(before, text, answer, undefined, ratings);
+          pending = offer(catalog, text, answer, team, ratings);
         }
+        const { result } = pending;
         if (result.decision === "abstain") return ctx.ui.notify(result.reason, "warning");
+        const stop = teamStop(team, result.reviewRequired);
+        if (stop) return ctx.ui.notify(stop + " Suggested model: " + modelId(result.model), "warning");
         const options = choices(result, before.active);
         const label = await ctx.ui.select(result.reason + " Risk: " + result.state.risk,
           ["Cancel", ...options.map(o => o.label)], timeout);
@@ -124,12 +133,18 @@ export default function smart(pi: Pi) {
           .filter(entry => !["model_change", "thinking_level_change"].includes(entry.type)).at(-1)?.id;
         const leaf = conversation();
         const session = ctx.sessionManager.getSessionId();
+        pending.confirm?.(chosen.key);
         if (before.active !== chosen.key) {
           check(await pi.setModel(model), "Pi declined the model selection.");
         }
-        const selected = snapshot(pi, ctx).catalog;
+        const { catalog: selected, tools } = snapshot(pi, ctx);
         check(session === ctx.sessionManager.getSessionId() && leaf === conversation() && chosen.key === selected.active &&
           JSON.stringify(before.models) === JSON.stringify(selected.models), "Pi changed during selection. Check the current model.");
+        if (team) {
+          check(before.historyTokens === selected.historyTokens && JSON.stringify(fresh.tools) === JSON.stringify(tools),
+            "Pi context or tools changed during selection. Nothing sent. Check the current model.");
+          team.assertCurrent();
+        }
         if (action === selectOnly) return ctx.ui.notify("Selected " + model.id + ". No prompt sent.");
         pi.sendUserMessage(text, { expandPromptTemplates: false });
         if (history && result.feedbackBucket) {

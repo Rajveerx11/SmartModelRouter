@@ -1,0 +1,6 @@
+{
+  "policyFile": "team-policy.json",
+  "organization": "northwind",
+  "team": "marketing",
+  "project": "launch"
+}

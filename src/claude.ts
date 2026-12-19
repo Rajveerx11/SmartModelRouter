@@ -1,10 +1,11 @@
+import type { LiveTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { check } from "./live.js";
-import { recommend, type State } from "./router.js";
+import { recommend, type Request, type State } from "./router.js";
 import type { Ask } from "./codex.js";
 
 const aliases = new Map<string, State["level"]>([
@@ -27,19 +28,24 @@ async function session() {
 }
 
 // Native handoff only. No prompts or Claude credentials cross into another client.
-export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnly = false, history?: History) {
+export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnly = false, history?: History, team?: LiveTeam) {
+  check(!team || !history, "Personal feedback is unavailable in team mode.");
   const initial = await session();
   print("Claude Code subscription detected. Verify access and usage credits in /model.");
+  team?.assertCurrent();
+  const allowed = [...aliases.keys()].filter(id => !team || team.allows("anthropic/" + id));
+  check(allowed.length, "No Claude aliases permitted by team policy.");
+  if (team) print("Manual advice only. Permitted aliases: " + allowed.join(" "));
   if (inspectOnly) return;
-  const answer = (await ask("Enter only included aliases from /model (haiku sonnet opus fable). Enter cancels")).trim();
+  const answer = (await ask("Enter only included aliases from /model (" + allowed.join(" ") + "). Enter cancels")).trim();
   if (!answer) return;
   const ids = [...new Set(answer.split(/[ ,]+/))];
-  check(ids.every(id => aliases.has(id)), "Unknown alias. Check /model.");
+  check(ids.every(id => allowed.includes(id)), "Unknown or restricted alias. Check /model.");
   const tools = (await ask("Which tools are enabled for these aliases? Enter search, write, both or neither")).trim();
   check(["search","write","both","neither"].includes(tools), "Tool access unconfirmed. Cancelled.");
   const text = (await ask("Task for local advice only")).trim();
   if (!text) return;
-  const result = recommend({
+  const request: Request = {
     version: 1, requestId: "claude-handoff", harness: "claude-code", allowedProviders: ["anthropic"],
     models: ids.map(id => ({
       key: "anthropic/" + id, level: aliases.get(id), contextTokens: 64000, allowed: true,
@@ -47,10 +53,19 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
       tools: tools !== "neither", webSearch: ["both","search"].includes(tools), fileWrite: ["both","write"].includes(tools),
     })),
     task: { text, contextTokens: Buffer.byteLength(text) + 16384 },
-  }, history?.ratings());
+  };
   check(initial === await session(), "Claude account changed. Start again.");
+  const result = team ? team.prepare(request, initial).result : recommend(request, history?.ratings());
   print(result.reason);
   if (result.decision !== "recommend") return;
+  if (team && result.reviewRequired) {
+    print("Team mode requires review. No handoff provided.");
+    return;
+  }
+  if (team?.previewOnly) {
+    print("Preview only. Capability restrictions require a managed host. Suggested alias: " + result.model.split("/")[1]);
+    return;
+  }
   print("Risk: " + result.state.risk + ". Select inside Claude Code before submitting your task:");
   [result.model, ...result.alternatives].forEach((key, i) =>
     print("/model " + key.split("/")[1] + (i === 0 ? " (recommended)" : "")));

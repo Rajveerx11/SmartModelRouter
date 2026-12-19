@@ -1,6 +1,30 @@
 # Team policy pilot
 
-Use the simulator to check what different teams could select before connecting a host. It runs locally, sends no prompts and never reads personal ratings. The personal Codex, Claude Code and Pi commands still operate independently.
+Use the simulator offline or opt into team mode in a connected picker. Both use the same policy and exclude personal ratings. Team mode is a local pilot. Anyone who controls the launch environment can change or disable it.
+
+## Connected pickers
+
+Set `SMR_TEAM_CONFIG` to the path of a [configuration file](../examples/team-marketing.json) when starting a picker. The following commands use a sample organization and the connected account.
+
+```sh
+SMR_TEAM_CONFIG=examples/team-marketing.json npm run codex
+SMR_TEAM_CONFIG=examples/team-marketing.json npm run claude
+SMR_TEAM_CONFIG=examples/team-marketing.json npm run pi
+```
+
+The banner identifies the organization, team, project and policy revision. In Pi, type `/smart` to open the picker. Only confirm models known to be included in your subscription. Try “Draft a thank you email to our supplier” and cancel at the model list. Change the project to `press` in a copy of the sample config to see the review stop.
+
+| Host | What happens after a choice |
+| --- | --- |
+| Codex | Type `send` to confirm one new turn. The router refreshes the catalog, account and policy before submission. |
+| Pi | Select only or switch and send once. The router checks policy before switching and again after the switch. A late change can leave the model selected without sending the prompt. |
+| Claude Code | After a second sign-in check, the advisor prints permitted `/model` commands. It cannot apply a selection or monitor a native session. |
+
+The config contains `organization`, `team`, `project` and `policyFile`. Relative policy paths resolve from the config directory. Use an absolute config path when launching from different directories. Each file must be valid JSON up to 1 MiB. Missing files, invalid scope and policy changes during selection stop the picker. Omit the environment variable for personal mode. Combining team mode with `--feedback` is rejected.
+
+Model lists are filtered before you confirm plan access. Requests requiring a denied capability are blocked. If any capability is denied, other recommendations stay in preview because the adapters cannot enforce runtime restrictions. Review-required requests stop without submission or a Claude command. The optional config field `sensitive: true` marks every task sensitive. These adapters lack a trusted sensitive-provider list, so they withhold such requests. They do not automatically identify confidential text.
+
+These checks cover only the router's connected pickers. A production deployment needs authenticated membership, centrally managed policy and enforcement in the execution service. The standalone simulator and personal routing API keep their explicit inputs.
 
 ## Try the example
 

@@ -39,7 +39,7 @@ export class TeamError extends Error {
 
 // The host supplies scope separately. It must never be parsed from a task or
 // selected by a model. A project explicitly lists which teams can use it.
-function validate(input: unknown, document: unknown, context: unknown) {
+export function resolveTeam(document: unknown, context: unknown) {
   const p = policy.safeParse(document);
   if (!p.success) throw new TeamError("INVALID_POLICY");
   const s = scope.safeParse(context);
@@ -47,15 +47,20 @@ function validate(input: unknown, document: unknown, context: unknown) {
   const team = p.data.teams.find(t => t.id === s.data.team);
   const project = p.data.projects.find(t => t.id === s.data.project);
   if (!team || !project?.teams.includes(team.id)) throw new TeamError("UNKNOWN_SCOPE");
-  const req = request.safeParse(input);
-  if (!req.success) throw new TeamError("INVALID_REQUEST");
-  return { req: req.data, context: s.data, document: p.data, team, project };
+  const layers = [
+    ["organization", p.data.defaults], ["team", team.rules], ["project", project.rules],
+  ] as const;
+  return { context: s.data, document: p.data, layers };
 }
 
-function evaluate({req, context, document, team, project}: ReturnType<typeof validate>) {
-  const layers = [
-    ["organization", document.defaults], ["team", team.rules], ["project", project.rules],
-  ] as const;
+function validate(input: unknown, document: unknown, context: unknown) {
+  const resolved = resolveTeam(document, context);
+  const req = request.safeParse(input);
+  if (!req.success) throw new TeamError("INVALID_REQUEST");
+  return { req: req.data, ...resolved };
+}
+
+function evaluate({req, context, document, layers}: ReturnType<typeof validate>) {
   const applied: string[] = [];
   let models = req.models;
   let review = false;

@@ -102,6 +102,9 @@ function consequence(text: string): State["risk"] {
     return "critical";
   if (/\b(delete|drop|wipe|erase|truncate|deploy|transfer funds|charge|refund|revoke|production)\b/.test(text))
     return "critical";
+  // Treat "a thank you email" like "a thank-you email" without hiding
+  // a separate instruction such as "then email Sam".
+  text = text.replace(/\b(a|the|another) thank you (?=e-?mail\b|message\b)/g, "$1 thank-you ");
   // A request to contact someone has different consequences from drafting copy.
   if (/(?:^|[.!?;\n] *|\b(?:please|then|also|and|(?<!-)you|to) )(?:(?:directly|now) )?(?:e-?mail|message|notify|contact|forward|share) (?!draft\b|template\b|subject\b|copy\b)\S/.test(text))
     return "review";
