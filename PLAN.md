@@ -1,6 +1,6 @@
 # Smart Model Router
 
-**Working proposal · December 2026 · [Managed policy pilot](docs/managed.md)**
+**Working proposal · December 2026 · [Managed execution pilot](docs/execution.md)**
 
 A user turns on Smart mode in their usual AI tool. Before submitting a task, they see which connected model fits, why it fits, and when a stronger model would help. They decide whether to proceed.
 
@@ -89,7 +89,8 @@ Prove the first two real integrations against the same contract. If a host canno
 3. **Personal pilot.** Add the first adapter. Use it on drafting, code edits and investigations. Record optional feedback locally. Add the second adapter before building a hosted service.
 4. **Evidence.** Compare the advisor to always picking the strongest eligible model, always picking the lightest eligible model and the user's usual manual choices. Tune on development tasks. Freeze a separate test set before comparing results.
 5. **Team pilot.** Add a versioned organization policy with project and team restrictions, a policy simulator and auditable decision reasons. Enforce restrictions at a trusted execution boundary because a client can bypass local advice. Keep analysis on device where possible. Add managed identity, tenant isolation, retention controls, staged rollouts and rollback before handling production workloads.
-6. **Managed pilot.** [Certificate-based access](docs/managed.md) now scopes each picker to a centrally assigned team and project. The next production milestone is enforcement at a trusted execution service, including identity lifecycle, isolation, audit retention and rollout controls.
+6. **Managed pilot.** [Certificate-based access](docs/managed.md) now scopes each picker to a centrally assigned team and project. The policy-only pickers still execute in the local host.
+7. **Managed execution pilot.** [Server-side checks](docs/execution.md) now guard an opt-in text-only worker. Each project needs an execution grant. A single-use confirmation binds the proposed task and model choices to the employee. The demo uses a simulated catalog. The next milestone is an organization-controlled provider adapter with employee account binding, credential rotation and durable audit retention.
 
 ### What makes this a portfolio project
 

@@ -5,10 +5,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { createExecutionService } from "../dist/execution.js";
 import { createPolicyService } from "../dist/managed.js";
 import sample from "../examples/team-policy.json" with {type:"json"};
 
-export async function fixture() {
+export async function fixture(executionHost) {
   const root = mkdtempSync(join(tmpdir(),"smr-managed-"));
   const path = name => join(root,name);
   const save = (name, data) => writeFileSync(path(name),JSON.stringify(data),{mode:0o600});
@@ -42,7 +43,8 @@ export async function fixture() {
     save("members.json",roster);
     save("policy.json",sample);
     save("server.json",{...keys("server"),port:0,policyFile:"policy.json",membersFile:"members.json"});
-    const service = createPolicyService(path("server.json"));
+    const service = executionHost ? createExecutionService(path("server.json"),executionHost)
+      : createPolicyService(path("server.json"));
     server = service.server;
     server.listen(service.port,service.host);
     await once(server,"listening");
@@ -51,7 +53,7 @@ export async function fixture() {
       save("client.json",{...keys(name),endpoint,organization:sample.organization,project:"launch",...changes});
       return path("client.json");
     }
-    return {server,client,roster,save,path,close,sample:structuredClone(sample)};
+    return {server,client,audit:service.audit,roster,save,path,close,sample:structuredClone(sample)};
   } catch (error) {
     await close();
     throw error;

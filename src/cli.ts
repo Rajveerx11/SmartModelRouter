@@ -69,7 +69,14 @@ async function demo(catalog: "claude" | "gpt") {
 }
 
 const [command, catalog = "claude"] = process.argv.slice(2);
-if (command === "demo" && catalog === "outcomes" && process.argv.length === 4) {
+if (command === "demo" && catalog === "execution" && process.argv.length === 4) {
+  try {
+    await import(new URL("../benchmark/execution.mjs", import.meta.url).href);
+  } catch {
+    console.error("Execution demo failed. Check Node.js, OpenSSL, temporary storage and loopback access.");
+    process.exitCode = 1;
+  }
+} else if (command === "demo" && catalog === "outcomes" && process.argv.length === 4) {
   const { demoOutcomes } = await import("./demo-outcomes.js");
   try {
     await demoOutcomes();
@@ -90,6 +97,16 @@ if (command === "demo" && catalog === "outcomes" && process.argv.length === 4) {
     } finally { learner.close(); }
   } catch {
     console.error(JSON.stringify({error:"LEARNING_UNAVAILABLE",message:"Check personal mode, local storage, input and one-use ticket."}));
+    process.exitCode = 1;
+  }
+} else if (command === "execution" && process.argv.length === 4) {
+  try {
+    const { executeManaged } = await import("./execution.js");
+    const result = await executeManaged(catalog, JSON.parse(await readInput()));
+    console.log(JSON.stringify(result));
+    if (["denied","busy","unconfirmed"].includes(result.status)) process.exitCode = 1;
+  } catch {
+    console.error(JSON.stringify({error:"EXECUTION_UNAVAILABLE",message:"Check the host before retrying. No automatic replay."}));
     process.exitCode = 1;
   }
 } else if (command === "policy-serve") {
@@ -155,6 +172,6 @@ if (command === "demo" && catalog === "outcomes" && process.argv.length === 4) {
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
+  console.error("Usage: smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
   process.exitCode = 2;
 }

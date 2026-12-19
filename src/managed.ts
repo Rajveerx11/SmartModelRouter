@@ -2,6 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { createServer, request } from "node:https";
 import { dirname, resolve } from "node:path";
+import type { IncomingMessage } from "node:http";
 import { TLSSocket } from "node:tls";
 import { z } from "zod";
 import { identifier } from "./contract.js";
@@ -22,6 +23,7 @@ const directory = z.strictObject({
   organization: identifier,
   members: z.array(z.strictObject({
     fingerprint256: z.string().regex(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/),
+    executionProjects: z.array(identifier).max(512).default([]),
     team: identifier, projects: z.array(identifier).min(1).max(512), sensitive: z.boolean().default(false),
   })),
 }).refine(d => new Set(d.members.map(m => m.fingerprint256)).size === d.members.length);
@@ -44,48 +46,65 @@ function tlsFiles(base: string, paths: Record<keyof typeof certificates, string>
 
 // One organization per service. Re-read membership and policy on each
 // request so removing a grant takes effect without restarting the service.
-export function createPolicyService(path: string) {
+export function managedServer(path: string) {
   const config = service.parse(readJson(path));
   const base = dirname(path);
-  const server = createServer({
+  const tls = {
     ...tlsFiles(base, config), requestCert: true, handshakeTimeout: 5000,
     headersTimeout: 5000, requestTimeout: 10000,
-  }, (req, res) => {
+  };
+  function grant(fingerprint: string, organization: string, project: string) {
+    const roster = directory.parse(readJson(resolve(base, config.membersFile)));
+    const member = roster.members.find(m => m.fingerprint256 === fingerprint);
+    if (organization !== roster.organization || !member?.projects.includes(project)) throw new Error();
+    const scope = { organization, team: member.team, project };
+    const { document } = resolveTeam(readJson(resolve(base, config.policyFile)), scope);
+    return { document, scope, sensitive: member.sensitive, canExecute: member.executionProjects.includes(project) };
+  }
+  return { tls, host: config.host, port: config.port, grant };
+}
+
+export function peer(req: IncomingMessage) {
+  if (!(req.socket instanceof TLSSocket) || !req.socket.authorized) throw new Error();
+  return req.socket.getPeerCertificate().fingerprint256;
+}
+
+export function createPolicyService(path: string) {
+  const { tls, host, port, grant } = managedServer(path);
+  const server = createServer(tls, (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Connection", "close");
     try {
       const route = /^\/v1\/policy\/([^/]+)\/([^/]+)$/.exec(req.url ?? "");
-      if (req.method !== "GET" || !route || !(req.socket instanceof TLSSocket) || !req.socket.authorized ||
+      if (req.method !== "GET" || !route ||
           req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0)
         throw new Error();
       const organization = identifier.parse(route[1]);
       const project = identifier.parse(route[2]);
-      const roster = directory.parse(readJson(resolve(base, config.membersFile)));
-      const fingerprint = req.socket.getPeerCertificate().fingerprint256;
-      const member = roster.members.find(m => m.fingerprint256 === fingerprint);
-      if (organization !== roster.organization || !member?.projects.includes(project)) throw new Error();
-      const team = member.team;
-      const { document } = resolveTeam(readJson(resolve(base, config.policyFile)), { organization, team, project });
+      const { document, scope: { team }, sensitive } = grant(peer(req), organization, project);
       // Return only the applicable rows. Never expose the employee directory.
       const policy = {
         ...document, teams: document.teams.filter(t => t.id === team),
         projects: document.projects.filter(p => p.id === project).map(p => ({ ...p, teams: [team] })),
       };
-      const body = JSON.stringify({ team, sensitive: member.sensitive, policy });
+      const body = JSON.stringify({ team, sensitive, policy });
       if (Buffer.byteLength(body) > limit) throw new Error();
       res.writeHead(200, { "Content-Type": "application/json" }).end(body);
     } catch {
       res.writeHead(403).end();
     }
   });
-  return { server, host: config.host, port: config.port };
+  return { server, host, port };
 }
 
-// No prompts, model IDs, subscription details or credentials in request data.
 // Use a fresh mutually authenticated connection for each check, no redirects.
-function fetchPolicy(url: URL, tls: ReturnType<typeof tlsFiles>): Promise<unknown> {
+export function fetchManaged(url: URL, tls: ReturnType<typeof tlsFiles>, body?: string): Promise<unknown> {
   return new Promise((accept, reject) => {
-    const req = request(url, { ...tls, agent: false, signal: AbortSignal.timeout(5000) }, res => {
+    const options = body === undefined ? { method: "GET" } : {
+      method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+    };
+    const req = request(url, { ...tls, ...options, agent: false,
+      signal: AbortSignal.timeout(body === undefined ? 5000 : 125_000) }, res => {
       const chunks: Buffer[] = [];
       let size = 0;
       res.on("error", reject);
@@ -104,21 +123,24 @@ function fetchPolicy(url: URL, tls: ReturnType<typeof tlsFiles>): Promise<unknow
       });
     });
     req.on("error", reject);
-    req.end();
+    req.end(body);
   });
+}
+
+export function managedClient(path: string) {
+  const config = client.parse(readJson(path));
+  const url = new URL(config.endpoint);
+  check(url.protocol === "https:" && !url.username && !url.password &&
+    url.pathname === "/" && !url.search && !url.hash, "Invalid endpoint");
+  return { url, tls: tlsFiles(dirname(path), config), organization: config.organization, project: config.project };
 }
 
 export async function readManaged(path: string) {
   try {
-    const config = client.parse(readJson(path));
-    const { organization, project } = config;
-    const url = new URL(config.endpoint);
-    check(url.protocol === "https:" && !url.username && !url.password &&
-      url.pathname === "/" && !url.search && !url.hash, "Invalid endpoint");
-    const tls = tlsFiles(dirname(path), config);
+    const { url, tls, organization, project } = managedClient(path);
     const identity = new X509Certificate(tls.cert).fingerprint256;
     url.pathname = "/v1/policy/" + organization + "/" + project;
-    const grant = response.parse(await fetchPolicy(url, tls));
+    const grant = response.parse(await fetchManaged(url, tls));
     return {
       source: [url.origin, identity], sensitive: grant.sensitive,
       ...resolveTeam(grant.policy, { organization, team: grant.team, project }),

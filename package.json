@@ -12,11 +12,16 @@
   "files": [
     "dist",
     "examples",
-    "docs/outcomes.md"
+    "docs/outcomes.md",
+    "docs/execution.md",
+    "docs/managed.md",
+    "benchmark/execution.mjs",
+    "benchmark/managed-fixture.mjs"
   ],
   "exports": {
     ".": "./dist/router.js",
     "./learning": "./dist/learning.js",
+    "./execution": "./dist/execution.js",
     "./team": "./dist/team.js"
   },
   "scripts": {
@@ -36,6 +41,7 @@
     "demo:feedback": "npm run --silent build && node benchmark/feedback.mjs",
     "policy": "npm run --silent build && node dist/cli.js policy",
     "demo:team": "npm run --silent build && node benchmark/team.mjs",
+    "demo:execution": "npm run --silent build && node dist/cli.js demo execution",
     "demo:managed": "npm run --silent build && node benchmark/managed.mjs",
     "policy:serve": "npm run --silent build && node dist/cli.js policy-serve",
     "demo:outcomes": "npm run --silent build && node dist/cli.js demo outcomes"
