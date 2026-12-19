@@ -31,7 +31,7 @@ export function recommend(input: unknown, ratings?: readonly Rating[]) {
   const req = parsed.data;
   const { state, needsDetail, htmlFile, explanation } = analyze(req.task);
   const common = {
-    version: 1, policyVersion: "rules-9", requestId: req.requestId, state,
+    version: 1, policyVersion: "rules-10", requestId: req.requestId, state,
     reviewRequired: state.risk !== "low",
   };
   function abstain(code: Exclude<keyof typeof reasons, "MORE_DETAIL" | "KEEP_ACTIVE" | "FIT">) {

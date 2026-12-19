@@ -1,6 +1,6 @@
 # Smart Model Router
 
-**Working proposal · December 2026 · [Phase 3 evaluation](benchmark/README.md)**
+**Working proposal · December 2026 · [Team policy pilot](docs/team.md)**
 
 A user turns on Smart mode in their usual AI tool. Before submitting a task, they see which connected model fits, why it fits, and when a stronger model would help. They decide whether to proceed.
 

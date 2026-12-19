@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "organization": "northwind",
+  "revision": 1,
+  "defaults": {
+    "allowedModels": [
+      "openai-codex/gpt-6-luna",
+      "openai-codex/gpt-6.1-sol",
+      "openai-codex/gpt-6.3-astra",
+      "anthropic/haiku",
+      "anthropic/sonnet",
+      "anthropic/opus"
+    ],
+    "allowSensitive": false
+  },
+  "teams": [
+    {
+      "id": "marketing",
+      "rules": {
+        "allowedModels": [
+          "openai-codex/gpt-6-luna",
+          "openai-codex/gpt-6.1-sol",
+          "anthropic/haiku",
+          "anthropic/sonnet"
+        ]
+      }
+    },
+    { "id": "engineering", "rules": {} }
+  ],
+  "projects": [
+    { "id": "launch", "teams": ["marketing", "engineering"], "rules": {} },
+    {
+      "id": "internal",
+      "teams": ["engineering"],
+      "rules": { "denyCapabilities": ["webSearch", "fileWrite"] }
+    },
+    {
+      "id": "press",
+      "teams": ["marketing"],
+      "rules": { "requireReview": true }
+    }
+  ]
+}

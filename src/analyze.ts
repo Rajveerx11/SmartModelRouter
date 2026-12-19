@@ -23,9 +23,11 @@ function detectOutputAndSources(text: string) {
   const publicSources = /\b(?:official (?:web)?sites?|public websites?|online sources?|live sources?)\b/.test(text);
   const outputFile = /\b(?:save|create|export|generate|produce|deliver|make|write|convert|return|as)\b[^.!?\n]{0,100}(?:\b(?:csv|pdf|xlsx|json|markdown|text|excel|pptx|docx|xml) file\b|\.(?:csv|pdf|xlsx|json|md|txt|pptx|docx|xml)\b)/.test(text);
   const editFiles = /\b(?:patch|modify|update|edit|change|create|add|write|save|apply|fix|refactor|implement|repair|resolve)\b[^.!?\n]{0,100}(?:\b(?:in|to|inside|within) (?:the |this |our |my )?(?:repo(?:sitory)?|workspace|codebase|project files?)\b|[\w/-]+\.(?:tsx?|jsx?|py|rs|go|java|css|sql|ya?ml)\b)/.test(text);
+  // Document edits require write access without implying a coding task.
+  const editDocument = /(?:^|[.!?;,\n] *|\b(?:please|then|also|and|you|to) )(?:edit|modify|patch|update|change|revise|amend|append to|overwrite|fix)\b[^.!?\n]{0,100}(?:\b(?:csv|pdf|xlsx|json|markdown|text|excel|pptx|docx|xml|html) file\b|\.(?:csv|pdf|xlsx|json|mdx?|txt|rst|pptx|docx|xml|html?)\b)/.test(text);
   const directEdit = /\b(?:edit|modify|patch|update|refactor|change) (?:this |the |our |my )?(?:workspace|repo(?:sitory)?|codebase|(?:source |project |config )?files?)\b/.test(text);
   return {
-    news, htmlFile, fileWrite: htmlFile || outputFile || editFiles || directEdit,
+    news, htmlFile, fileWrite: htmlFile || outputFile || editDocument || editFiles || directEdit,
     codeEdit: editFiles || directEdit,
     webSearch: search || publicSources || (!supplied && (news || current || competitorLookup)),
   };

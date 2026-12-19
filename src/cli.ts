@@ -69,7 +69,23 @@ async function demo(catalog: "claude" | "gpt") {
 }
 
 const [command, catalog = "claude"] = process.argv.slice(2);
-if (command === "feedback") {
+if (command === "policy") {
+  const { evaluateTeam, TeamError } = await import("./team.js");
+  const [file, organization, team, project, ...extra] = process.argv.slice(3);
+  try {
+    if (!file || !organization || !team || !project || extra.length) throw new TeamError("UNKNOWN_SCOPE");
+    const raw = readFileSync(file);
+    if (raw.length > 1_048_576) throw new TeamError("INVALID_POLICY");
+    const policy = JSON.parse(raw.toString("utf8"));
+    let input: unknown;
+    try { input = JSON.parse(await readInput()); }
+    catch { throw new TeamError("INVALID_REQUEST"); }
+    console.log(JSON.stringify(evaluateTeam(input, policy, { organization, team, project }), null, 2));
+  } catch (error) {
+    console.error(JSON.stringify({ error: error instanceof TeamError ? error.code : "INVALID_POLICY" }));
+    process.exitCode = 1;
+  }
+} else if (command === "feedback") {
   try {
     const { feedbackCommand } = await import("./history.js");
     feedbackCommand(process.argv.slice(3));
@@ -80,7 +96,7 @@ if (command === "feedback") {
 } else if (command === "codex" || command === "claude") {
   const { terminal } = await import("./terminal.js");
   await terminal(command, process.argv.slice(3));
-} else if (command === "recommend") {
+} else if (command === "recommend" && process.argv.length === 3) {
   try {
     console.log(JSON.stringify(recommend(JSON.parse(await readInput()))));
   } catch {
@@ -95,6 +111,6 @@ if (command === "feedback") {
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback]  |  smr claude [--check] [--feedback]  |  smr feedback stats");
+  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback]  |  smr claude [--check] [--feedback]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT");
   process.exitCode = 2;
 }

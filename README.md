@@ -4,7 +4,7 @@ Smart mode recommends a model locally and waits for your choice. The pilot conne
 
 ## Evaluation results
 
-![Terminal screenshot showing 61 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 72 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+.
 
@@ -41,6 +41,12 @@ Use Node.js 22.13+ and the host's own sign-in. Run `npm ci` once in the project.
 **First run.** Pi and Codex show the models that match the pilot profiles. Type `included` only if every listed ID is included in your plan without extra charges. Otherwise enter just the included IDs separated by spaces. Press Enter to cancel if unsure. The list alone cannot prove per-model pricing or access. This confirmation lasts for one request.
 
 **Try a safe selection.** In Pi choose **Select model only**. In Codex press Enter at the final prompt. Both let you inspect the flow without sending the task. Choosing **Switch and send once** in Pi or typing `send` at the final Codex prompt uses your account and can run tools. The default picker saves no prompt or choice history. The host's own history, hooks and provider settings still apply.
+
+## Team policy pilot
+
+Run `npm run demo:team` to see how the same task routes for marketing and engineering in two simulated catalogs. The [example policy](examples/team-policy.json) limits available models, restricts tools and requires review on selected projects.
+
+Use the [team guide](docs/team.md) to test a policy with your own routing request or integrate the selection check in a trusted host. This pilot is local. It leaves personal pickers and feedback history alone.
 
 ## Local feedback
 

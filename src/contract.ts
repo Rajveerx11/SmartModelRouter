@@ -5,8 +5,8 @@ export const risks = ["low", "review", "critical"] as const;
 const level = z.enum(levels);
 const risk = z.enum(risks);
 const tokenCount = z.int().positive();
-const identifier = z.string().max(128).regex(/^[a-zA-Z0-9_.:-]+$/);
-const modelKey = z.string().max(256).regex(/^[a-zA-Z0-9_.:-]+\/[a-zA-Z0-9_./:\[\]-]+$/);
+export const identifier = z.string().max(128).regex(/^[a-zA-Z0-9_.:-]+$/);
+export const modelKey = z.string().max(256).regex(/^[a-zA-Z0-9_.:-]+\/[a-zA-Z0-9_./:\[\]-]+$/);
 
 const toolRequirements = {
   webSearch: z.boolean().default(false),
