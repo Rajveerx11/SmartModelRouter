@@ -4,7 +4,7 @@ Smart mode recommends a model locally and waits for your choice. The pilot conne
 
 ## Evaluation results
 
-![Terminal screenshot showing 133 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 135 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+ and the OpenSSL 3+ CLI for temporary test certificates.
 
@@ -48,9 +48,9 @@ Try `npm run demo:execution` or the installed `smr demo execution` to see a team
 
 [Connect a trusted execution host](docs/execution.md) through the TypeScript API or `smr execution CONFIG`. The separate execution endpoint receives the task at preview time. It supports non-sensitive text only and requires an explicit project grant. Existing pickers keep their current behavior.
 
-The [Claude Code worker](docs/provider.md) connects each employee certificate to a separate login. Administrators specify included model IDs, invalidate old offers when access changes and set how long SQLite keeps decision records. The [integration tests](test/managed-claude.test.js) simulate model replies. A separate [live pilot](docs/provider.md#live-pilot) verified cancellation, one confirmed Haiku 5.5 request and the saved audit events. The draft exceeded the requested word limit.
+The [Claude Code worker](docs/provider.md) connects each employee certificate to a separate login. Administrators specify included model IDs, invalidate old offers when access changes and set how long SQLite keeps decision records. The [integration tests](test/managed-claude.test.js) simulate model replies. A separate [live pilot](docs/provider.md#live-pilot) verified cancellation, one confirmed Haiku 5.5 request and the saved audit events. The draft exceeded the requested word limit. A separate sorting test passed with matching per-model and overall output counts.
 
-The [Codex worker](docs/codex-provider.md) checks ChatGPT subscription eligibility, an administrator-approved model list and per-thread usage. **Live compatibility is limited.** Codex CLI 0.177.4 completed two approved tasks without returning model attribution, so the worker withheld both answers. The [offline tests](test/managed-codex.test.js) exercise successful release with a matching usage report.
+The [Codex worker](docs/codex-provider.md) checks ChatGPT subscription eligibility, an administrator-approved model list and per-thread usage. **Live compatibility is limited.** Codex CLI 0.177.4 and 0.178.0 returned token counts without a provider-confirmed model ID, so the worker withheld the answers. The [offline tests](test/managed-codex.test.js) exercise successful release with a matching usage report.
 
 ## Managed policy pilot
 

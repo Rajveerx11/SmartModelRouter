@@ -52,7 +52,7 @@ printf '%s\n' '{"action":"preview","text":"Draft a supplier email about a delaye
   | smr execution /path/to/client.json
 ```
 
-Send a cancellation or confirmation on stdin using the [action formats](execution.md#connect-a-client). Avoid saving tickets in shell history. Clients see policy aliases such as `anthropic/sonnet`. The worker requests the matching full ID. A response needs a successful end of turn and exactly that ID in model usage. An unexpected ID, extra model or changed login withholds the answer. Never automatically retry an uncertain result.
+Send a cancellation or confirmation on stdin using the [action formats](execution.md#connect-a-client). Avoid saving tickets in shell history. Clients see policy aliases such as `anthropic/sonnet`. The worker requests the matching full ID. A response needs one successful turn ending in `end_turn` and exactly that ID in `modelUsage`. The model entry must have a nonnegative input count and a positive output count equal to `usage.output_tokens`. An unexpected ID, extra model or changed login withholds the answer. Never automatically retry an uncertain result.
 
 ## Live pilot
 
@@ -61,6 +61,8 @@ On 2026-12-19, a local mutual TLS client previewed and cancelled a low-risk draf
 - **Eligibility.** The native CLI reported a first-party Pro login. Before confirmation, `/model` listed Haiku 5.5 and `/usage` showed remaining session and weekly capacity with usage credits off. [Anthropic documents how signed-in print mode uses subscription limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). The result did not include a per-request billing receipt.
 - **Execution.** Claude reported one turn, `end_turn` and only `claude-haiku-5-5` in `modelUsage`. The router did not retry. The draft contained 17 whitespace-separated words against a target of fewer than 15. Count this as a missed instruction even though execution completed.
 - **Audit.** Reopening the private SQLite file after shutdown showed `offered`, `submitted` and `completed` for one request ID and the alias `anthropic/haiku`. The file excluded the task, answer, ticket, account hash and certificate fingerprint. The temporary test database and certificates were removed.
+
+A separate sandboxed sorting test on the same CLI returned the expected order. Only `claude-haiku-5-5` appeared in the model breakdown. The model and overall usage each reported 12 output tokens. The private database recorded one offer, submission and completion.
 
 To repeat the check, verify the current login, model and usage settings, then use the preview, cancellation and fresh confirmation steps above with a non-sensitive task. Each live run needs its own approval. The offline suite never submits this request.
 

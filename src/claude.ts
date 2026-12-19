@@ -51,14 +51,27 @@ export async function submitClaude(alias: string, text: string, signal?: AbortSi
     throw new HostError(limited ? "Claude usage limit reached. No result recorded."
       : "Claude did not confirm completion. No result recorded or automatic retry.");
   });
+  const raw: unknown = JSON.parse(stdout);
   const response = z.object({
     type:z.literal("result"), subtype:z.literal("success"), is_error:z.literal(false),
     result:z.string(), modelUsage:z.record(z.string(),z.unknown()).optional(),
     stop_reason:z.string().nullish(),
-  }).parse(JSON.parse(stdout));
+  }).parse(raw);
   const models = Object.keys(response.modelUsage ?? {});
   const matched = models.length === 1 && (worker ? models[0] === worker.modelId
     : new RegExp("^claude-" + alias + "(?:-|$)").test(models[0]!));
+  if (worker) {
+    // A model key alone is not evidence of generated text.
+    const receipt = z.object({
+      num_turns: z.literal(1),
+      usage: z.object({ output_tokens: z.int().positive() }),
+      modelUsage: z.record(z.string(), z.object({
+        inputTokens: z.int().nonnegative(), outputTokens: z.int().positive(),
+      })),
+    }).safeParse(raw);
+    if (!receipt.success || receipt.data.modelUsage[worker.modelId]?.outputTokens !== receipt.data.usage.output_tokens)
+      return { answer: "", verified: false };
+  }
   return {answer:response.result, verified:matched && response.stop_reason === "end_turn"};
 }
 

@@ -12,7 +12,8 @@ export interface Server {
 
 // Private stdio connection. Never log server frames, stderr or provider errors.
 export class CodexServer implements Server {
-  private child: ChildProcessByStdio<Writable, Readable, null>;
+  private child: ChildProcessByStdio<Writable, Readable, Readable | null>;
+  onServerModel?: (value: unknown) => void;
   private nextId = 0;
   private closed = false;
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -25,9 +26,22 @@ export class CodexServer implements Server {
     const args = ["app-server", "--stdio"];
     if (search) args.push("-c", 'web_search="live"');
     if (worker) args.push("--strict-config", ...worker.overrides.flatMap(value => ["-c", value]));
-    this.child = spawn(worker?.executable ?? "codex", args, {
-      cwd: worker?.cwd, env: worker?.env, stdio: ["pipe", "pipe", "ignore"],
-    });
+    this.child = worker
+      ? spawn(worker.executable, args, { cwd: worker.cwd, env: worker.env, stdio: ["pipe","pipe","pipe"] })
+      : spawn("codex", args, { stdio: ["pipe", "pipe", "ignore"] });
+    if (this.child.stderr) {
+      this.child.stderr.on("error", () => this.close());
+      // Only the trusted native structured event can supply a server model.
+      // Ignore unrelated diagnostics, including plain-text launcher warnings.
+      createInterface({input:this.child.stderr}).on("line", line => {
+        if (this.closed || !this.onServerModel || !line.includes("server reported model")) return;
+        try {
+          const event = JSON.parse(line);
+          if (event.target === "codex_core::session" && event.fields?.message?.startsWith("server reported model "))
+            this.onServerModel(event);
+        } catch { this.close(); }
+      });
+    }
     this.child.on("error", () => this.close());
     this.child.on("close", () => this.close());
     this.child.stdin.on("error", () => this.close());
@@ -65,7 +79,7 @@ export class CodexServer implements Server {
   async initialize(experimentalApi = false) {
     const info = await this.call("initialize", {
       clientInfo: { name: "smr", title: "Smart Model Router", version: "0.2.0" },
-      ...(experimentalApi ? { capabilities: { experimentalApi: true } } : {}),
+      ...(experimentalApi ? { capabilities: { experimentalApi: true, optOutNotificationMethods: ["rawResponseItem/completed"] } } : {}),
     });
     this.write({ method: "initialized" });
     return info;

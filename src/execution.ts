@@ -19,6 +19,15 @@ const catalog = request
   .pick({ harness: true, models: true, allowedProviders: true, active: true })
   .extend({ session: z.string().min(1) });
 export type Principal = TeamScope & { fingerprint256: string };
+
+// Only fixed failure codes may cross the worker boundary. Never forward provider errors.
+const evidenceCode = z.enum(["MODEL_ATTRIBUTION_UNAVAILABLE", "THREAD_USAGE_UNAVAILABLE"]);
+export class MissingExecutionEvidence extends Error {
+  constructor(readonly code: z.infer<typeof evidenceCode>) {
+    super();
+  }
+}
+
 export interface ExecutionHost {
   inspect(principal: Principal, signal: AbortSignal): Promise<z.input<typeof catalog>>;
   // The implementation owns the credential and must enforce an isolated,
@@ -55,7 +64,8 @@ const decision = z.discriminatedUnion("decision", [
 const response = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("preview"), result: decision, ticket: ticket.nullable() }),
   z.strictObject({ status: z.literal("completed"), model: modelKey, output: z.string().min(1) }),
-  z.strictObject({ status: z.enum(["cancelled", "denied", "unconfirmed", "busy"]) }),
+  z.strictObject({ status: z.literal("unconfirmed"), code: evidenceCode.optional() }),
+  z.strictObject({ status: z.enum(["cancelled", "denied", "busy"]) }),
 ]);
 export type ExecutionAction = z.input<typeof action>;
 export type ExecutionReply = z.output<typeof response>;
@@ -223,7 +233,7 @@ export function createExecutionService(path: string, host: ExecutionHost, audit:
         throw new Error();
       log(trace, "completed", model);
       return reply({ status: "completed", model, output: result.output });
-    } catch {
+    } catch (error) {
       const status = submitted ? "unconfirmed" : "denied";
       try {
         if (trace) log(trace, status, selected);
@@ -231,6 +241,8 @@ export function createExecutionService(path: string, host: ExecutionHost, audit:
         // A failed audit write must never cause a second submission or expose storage errors.
         console.error("Execution audit unavailable.");
       }
+      if (submitted && error instanceof MissingExecutionEvidence)
+        return reply({ status: "unconfirmed", code: evidenceCode.safeParse(error.code).data });
       return reply({ status });
     } finally {
       active--;

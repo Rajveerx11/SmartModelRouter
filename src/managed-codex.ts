@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { CodexAttribution, pendingUsage } from "./codex-attribution.js";
 import { codexPlan, readCodexCatalog } from "./codex.js";
 import type { ExecutionHost, Principal } from "./execution.js";
 import { candidate, check, modelId } from "./live.js";
@@ -101,7 +102,12 @@ async function withServer<T>(
     }
     const server = new CodexServer(false, {
       ...context,
-      env: { ...context.env, CODEX_HOME: dir },
+      env: {
+        ...context.env,
+        CODEX_HOME: dir,
+        LOG_FORMAT: "json",
+        RUST_LOG: "off,codex_core::session=info,codex_core::tasks=info",
+      },
       overrides,
     });
     const close = () => server.close();
@@ -166,21 +172,6 @@ const completed = z.object({
     items: z.array(item),
   }),
 });
-const pendingUsage = z.object({ threadUsage: z.null() });
-const usage = z.object({
-  threadUsage: z.object({
-    threadId: z.string(),
-    groups: z.tuple([
-      z.object({
-        model: z.string(),
-        speed: z.enum(["standard", "default"]).nullable(),
-        outputTokens: z.int().positive(),
-        totalTokens: z.int().positive(),
-      }),
-    ]),
-  }),
-});
-
 // A single ephemeral thread owns this connection. Never stream unverified output to the client.
 // Notifications can precede the reply to turn/start, so correlate both before releasing text.
 async function runTurn(
@@ -197,6 +188,8 @@ async function runTurn(
   let ended = false;
   let turnId: string | undefined;
   let answer: string | undefined;
+  const evidence = new CodexAttribution(threadId, model);
+  server.onServerModel = (value) => evidence.diagnostic(value);
   server.onDisconnect = finish;
   server.onNotice = ({ method, params }) => {
     if (
@@ -224,7 +217,16 @@ async function runTurn(
         }),
       }).parse(params);
     }
-    if (!["turn/completed", "item/started", "item/completed"].includes(method)) return;
+    if (
+      ![
+        "turn/completed",
+        "item/started",
+        "item/completed",
+        "rawResponse/completed",
+        "thread/tokenUsage/updated",
+      ].includes(method)
+    )
+      return;
     const event = z
       .object({
         threadId: z.literal(threadId),
@@ -232,10 +234,13 @@ async function runTurn(
         turn: z.object({ id: z.string() }).optional(),
       })
       .parse(params);
-    const id = event.turnId ?? event.turn?.id;
-    if (ended || !id || (turnId && turnId !== id)) return server.close();
+    const id = method === "turn/completed" ? event.turn?.id : event.turnId;
+    if (ended || !id || (turnId && turnId !== id) || (event.turnId && event.turnId !== id))
+      return server.close();
     turnId = id;
-    if (method === "turn/completed") {
+    if (method === "rawResponse/completed" || method === "thread/tokenUsage/updated") {
+      evidence.record(method, params);
+    } else if (method === "turn/completed") {
       const { turn } = completed.parse(params);
       const finals = turn.items.filter((i) => i.type === "agentMessage" && i.phase === "final_answer");
       if (turn.id !== id || finals.length > 1 || (finals.length && finals[0]?.text !== answer))
@@ -264,15 +269,15 @@ async function runTurn(
     );
   await done;
   check(ended && turnId === start.turn.id && answer, "Unconfirmed turn");
-  // The usage summary can lag completion. Only poll a null summary. Never replay turn/start.
+  // Some versions return null for a forbidden or unavailable billing route.
+  // Preserve the bounded read-only checks. Never replay turn/start.
   let report = await server.call("account/usage/read", { threadId });
   for (const ms of [1000, 3000, 6000, 10000]) {
     if (!pendingUsage.safeParse(report).success) break;
     await delay(ms, undefined, { signal });
     report = await server.call("account/usage/read", { threadId });
   }
-  const { threadUsage } = usage.parse(report);
-  check(threadUsage.threadId === threadId && threadUsage.groups[0].model === model, "Unconfirmed model");
+  evidence.verify(report, turnId);
   return answer;
 }
 
@@ -322,6 +327,7 @@ function codexHost(executable: string, binding: (principal: Principal) => Accoun
             modelProvider: "openai",
             allowProviderModelFallback: false,
             ephemeral: true,
+            experimentalRawEvents: true,
             cwd,
             sandbox: "read-only",
             approvalPolicy: "never",

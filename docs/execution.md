@@ -76,7 +76,7 @@ For other languages, call `smr execution /path/to/execution-client.json` once pe
 | Confirm | `{"action":"confirm","ticket":"<ticket>","model":"<offered model key>"}` | `completed` includes the model and output. Completion does not establish answer quality. |
 | Cancel | `{"action":"cancel","ticket":"<ticket>"}` | `cancelled` consumes the ticket without calling the worker. |
 
-A confirmation consumes the matching ticket before the server refreshes the grant, policy and model session. The original task stays fixed. A changed policy, revoked grant, changed account, expired ticket or disallowed selection stops execution. If the result is `unconfirmed`, the connection fails or the request times out, the task may already have run. Check the host before starting again. The CLI exits nonzero on denial, busy, unconfirmed or transport errors.
+A confirmation consumes the matching ticket before the server refreshes the grant, policy and model session. The original task stays fixed. A changed policy, revoked grant, changed account, expired ticket or disallowed selection stops execution. If the result is `unconfirmed`, the connection fails or the request times out, the task may already have run. Check the host before starting again. Codex may report `MODEL_ATTRIBUTION_UNAVAILABLE` for insufficient model evidence or `THREAD_USAGE_UNAVAILABLE` when the model is identifiable but the required usage group is missing. Both [attribution checks](codex-provider.md#model-attribution) keep the answer withheld. The CLI exits nonzero on denial, busy, unconfirmed or transport errors.
 
 ## Operations and limits
 

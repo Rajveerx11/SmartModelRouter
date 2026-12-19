@@ -28,7 +28,8 @@ if (args.join(" ") === "auth status --json") {
   if (login.switch) fs.writeFileSync(file,JSON.stringify({...login,email:"switched@example.test"}));
   const id = args[args.indexOf("--model")+1];
   console.log(JSON.stringify({type:"result",subtype:"success",is_error:false,stop_reason:"end_turn",
-    result:"PrivateReply",modelUsage:login.usage ?? {[id]:{}}}));
+    result:"PrivateReply",num_turns:login.turns ?? 1,usage:{output_tokens:login.output ?? 5},
+    modelUsage:login.usage ?? {[id]:{inputTokens:4,outputTokens:5}}}));
 }
 `;
 
@@ -217,17 +218,24 @@ test("provider rejects duplicate bindings, ambiguous models and organization cha
 
 test("an unexpected model, mixed usage or a mid-run account switch withholds output without retry", async (t) => {
   const f = await setup(t);
-  for (const update of [
-    { usage: { "claude-sonnet-4-5": {} } },
-    { usage: { "claude-sonnet-4-6": {}, other: {} } },
+  const tokens = { inputTokens: 4, outputTokens: 5 };
+  const updates = [
+    { usage: { "claude-sonnet-4-5": tokens } },
+    { usage: { "claude-sonnet-4-6": tokens, other: tokens } },
+    { usage: { "claude-sonnet-4-6": {} } },
+    { usage: { "claude-sonnet-4-6": { ...tokens, outputTokens: 0 } } },
+    { usage: {} },
+    { turns: 2 },
+    { output: 6 },
     { switch: true },
-  ]) {
+  ];
+  for (const update of updates) {
     f.change(update);
     const offer = await f.send(preview);
     assert.deepEqual(await f.send(confirm(offer)), { status: "unconfirmed" });
     assert.equal((await f.send(confirm(offer))).status, "denied");
   }
-  assert.equal(f.jobs().length, 3);
+  assert.equal(f.jobs().length, updates.length);
 });
 
 test("private audit survives restart without task, answer, ticket or account data and purges expired events", async (t) => {
