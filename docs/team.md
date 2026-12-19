@@ -2,6 +2,8 @@
 
 Use the simulator offline or opt into team mode in a connected picker. Both use the same policy and exclude personal ratings. Team mode is a local pilot. Anyone who controls the launch environment can change or disable it.
 
+For centrally assigned membership, see the [managed policy pilot](managed.md). The local setup below takes its team from a config file.
+
 ## Connected pickers
 
 Set `SMR_TEAM_CONFIG` to the path of a [configuration file](../examples/team-marketing.json) when starting a picker. The following commands use a sample organization and the connected account.

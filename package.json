@@ -29,7 +29,9 @@
     "feedback": "npm run --silent build && node dist/cli.js feedback",
     "demo:feedback": "npm run --silent build && node benchmark/feedback.mjs",
     "policy": "npm run --silent build && node dist/cli.js policy",
-    "demo:team": "npm run --silent build && node benchmark/team.mjs"
+    "demo:team": "npm run --silent build && node benchmark/team.mjs",
+    "demo:managed": "npm run --silent build && node benchmark/managed.mjs",
+    "policy:serve": "npm run --silent build && node dist/cli.js policy-serve"
   },
   "dependencies": {
     "zod": "^4.6.7"

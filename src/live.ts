@@ -58,9 +58,9 @@ export function inclusionPrompt(catalog: Catalog) {
     "\nConfirm plan access without extra credits. Type included for all, or enter only included IDs. Enter cancels.";
 }
 
-export function permittedCatalog(catalog: Catalog, team: LiveTeam): Catalog {
+export async function permittedCatalog(catalog: Catalog, team: LiveTeam): Promise<Catalog> {
   if (!team) return catalog;
-  team.assertCurrent();
+  await team.assertCurrent();
   const models = catalog.models.filter(m => team.allows(m.key));
   check(models.length, "No profiled models are permitted for this team and session.");
   return { ...catalog, models };
@@ -80,7 +80,7 @@ export function advise(catalog: Catalog, text: string, answer: string, previous?
   return recommend(liveRequest(catalog, text, answer, previous), ratings);
 }
 
-export function offer(catalog: Catalog, text: string, answer: string, team: LiveTeam, ratings?: readonly Rating[]) {
+export async function offer(catalog: Catalog, text: string, answer: string, team: LiveTeam, ratings?: readonly Rating[]) {
   if (!team) return { result: advise(catalog, text, answer, undefined, ratings), confirm: undefined };
   return team.prepare(liveRequest(catalog, text, answer), catalog.session);
 }

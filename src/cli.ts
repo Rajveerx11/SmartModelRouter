@@ -69,7 +69,22 @@ async function demo(catalog: "claude" | "gpt") {
 }
 
 const [command, catalog = "claude"] = process.argv.slice(2);
-if (command === "policy") {
+if (command === "policy-serve") {
+  const { createPolicyService } = await import("./managed.js");
+  const fail = () => {
+    console.error("Cannot start policy service. Check configuration, TLS files and listening address.");
+    process.exitCode = 1;
+  };
+  try {
+    if (process.argv.length !== 4) throw new Error();
+    const { server, host, port } = createPolicyService(catalog);
+    server.on("error", fail);
+    server.listen(port, host, () => {
+      const address = server.address();
+      if (address && typeof address !== "string") console.log("Policy service listening on port " + address.port);
+    });
+  } catch { fail(); }
+} else if (command === "policy") {
   const { evaluateTeam, TeamError } = await import("./team.js");
   const [file, organization, team, project, ...extra] = process.argv.slice(3);
   try {
@@ -111,6 +126,6 @@ if (command === "policy") {
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback]  |  smr claude [--check] [--feedback]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT");
+  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback]  |  smr claude [--check] [--feedback]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
   process.exitCode = 2;
 }

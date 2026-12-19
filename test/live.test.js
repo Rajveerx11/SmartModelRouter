@@ -7,7 +7,7 @@ import { discover, runCodex } from "../dist/codex.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openTeam } from "../dist/live-team.js";
+import { openPickerTeam, openTeam } from "../dist/live-team.js";
 import samplePolicy from "../examples/team-policy.json" with {type:"json"};
 import marketing from "../examples/team-marketing.json" with {type:"json"};
 
@@ -15,6 +15,7 @@ import { claudeSession, runClaude } from "../dist/claude.js";
 
 // Each test opts in explicitly, independent of the launching shell.
 delete process.env.SMR_TEAM_CONFIG;
+delete process.env.SMR_MANAGED_CONFIG;
 
 const luna = "gpt-6-luna";
 const astra = "gpt-6.3-astra";
@@ -608,4 +609,30 @@ echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subs
   const press = await handoff("haiku");
   assert.match(press,/requires review/);
   assert.doesNotMatch(press,/\/model haiku/);
+});
+
+test("managed revocation before Codex send and during Pi switching stops both submissions",async t=>{
+  const { fixture } = await import("../benchmark/managed-fixture.mjs");
+  const f = await fixture();
+  t.after(f.close);
+  const config = f.client("marketing");
+  const revoke = () => f.save("members.json",{...f.roster,members:[]});
+  const host = fakeServer();
+  const begin = host.results["thread/start"];
+  host.results["thread/start"] = params=>{revoke();return begin(params);};
+  const team = await openPickerTeam(undefined,config);
+  await assert.rejects(teamCodex(host,team,[...liveAnswers]),/unavailable/);
+  assert.equal(host.turns().length,0);
+
+  f.save("members.json",f.roster);
+  process.env.SMR_MANAGED_CONFIG=config;
+  let h;
+  try { h=piSession(); }
+  finally { delete process.env.SMR_MANAGED_CONFIG; }
+  const set = h.pi.setModel;
+  h.pi.setModel = async model=>{revoke();return set(model);};
+  await h.run();
+  assert.deepEqual(h.switches,[luna]);
+  assert.deepEqual(h.sent,[]);
+  assert.match(h.messages.join(" "),/unavailable/);
 });

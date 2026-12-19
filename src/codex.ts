@@ -165,7 +165,7 @@ type Print = (text: string) => void;
 export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History, team?: LiveTeam) {
   check(!team || !history, "Personal feedback is unavailable in team mode.");
   const before = await discover(server);
-  const catalog = permittedCatalog(before, team);
+  const catalog = await permittedCatalog(before, team);
   if (inspectOnly) {
     print("Codex subscription detected. Profiled candidates (per-model inclusion unverified):");
     for (const m of catalog.models) print(modelId(m.key) + " · live search " + !!m.webSearch + " · write " + !!m.fileWrite);
@@ -177,12 +177,12 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
   let text = (await ask("Task")).trim();
   if (!text) return;
   const ratings = history?.ratings();
-  let pending = offer(catalog, text, answer, team, ratings);
+  let pending = await offer(catalog, text, answer, team, ratings);
   while (pending.result.decision === "clarify") {
     const more = (await ask(pending.result.reason)).trim();
     if (!more) return;
     text += "\n" + more;
-    pending = offer(catalog, text, answer, team, ratings);
+    pending = await offer(catalog, text, answer, team, ratings);
   }
   const { result } = pending;
   print(result.reason);
@@ -208,7 +208,7 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     print("Review required. Use the native Codex UI for this task. Nothing sent.");
     return;
   }
-  team?.assertCurrent();
+  if (team) await team.assertCurrent();
   const opened = thread.parse(await server.call("thread/start", { model, ephemeral: true, cwd: process.cwd() }));
   check(opened.model === model && (!opened.serviceTier || opened.serviceTier === "default"),
     "Codex selected a different model or service tier. Nothing sent.");
@@ -218,7 +218,7 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
     ". Extra permission requests will be declined. Type send to submit once");
   if (confirmation.trim() !== "send") return;
   assertFresh(before, await discover(server));
-  pending.confirm?.(selected.key);
+  if (pending.confirm) await pending.confirm(selected.key);
   await sendOnce(server, opened.thread.id, model, text, print);
   if (history && result.feedbackBucket) {
     try {

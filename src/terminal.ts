@@ -1,4 +1,4 @@
-import { openTeam } from "./live-team.js";
+import { openPickerTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
@@ -28,7 +28,7 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
   };
   try {
     check(flags.every(f => f === "--feedback" || f === "--check" || (host === "codex" && f === "--search")), "Unsupported live option.");
-    const team = openTeam();
+    const team = await openPickerTeam(process.env.SMR_TEAM_CONFIG, process.env.SMR_MANAGED_CONFIG);
     check(!team || !flags.includes("--feedback"), "Personal feedback is unavailable in team mode.");
     if (team) console.log("Team mode · " + team.label);
     check(rl || inspectOnly, "Live selection requires an interactive terminal. Use --check for discovery only.");

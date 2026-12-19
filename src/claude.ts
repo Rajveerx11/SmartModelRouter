@@ -32,7 +32,7 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
   check(!team || !history, "Personal feedback is unavailable in team mode.");
   const initial = await session();
   print("Claude Code subscription detected. Verify access and usage credits in /model.");
-  team?.assertCurrent();
+  if (team) await team.assertCurrent();
   const allowed = [...aliases.keys()].filter(id => !team || team.allows("anthropic/" + id));
   check(allowed.length, "No Claude aliases permitted by team policy.");
   if (team) print("Manual advice only. Permitted aliases: " + allowed.join(" "));
@@ -55,7 +55,7 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
     task: { text, contextTokens: Buffer.byteLength(text) + 16384 },
   };
   check(initial === await session(), "Claude account changed. Start again.");
-  const result = team ? team.prepare(request, initial).result : recommend(request, history?.ratings());
+  const result = team ? (await team.prepare(request, initial)).result : recommend(request, history?.ratings());
   print(result.reason);
   if (result.decision !== "recommend") return;
   if (team && result.reviewRequired) {
