@@ -14,6 +14,7 @@
     "examples",
     "docs/outcomes.md",
     "docs/execution.md",
+    "docs/provider.md",
     "docs/managed.md",
     "benchmark/execution.mjs",
     "benchmark/managed-fixture.mjs"
@@ -22,6 +23,7 @@
     ".": "./dist/router.js",
     "./learning": "./dist/learning.js",
     "./execution": "./dist/execution.js",
+    "./managed-claude": "./dist/managed-claude.js",
     "./team": "./dist/team.js"
   },
   "scripts": {

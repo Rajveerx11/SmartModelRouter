@@ -109,6 +109,28 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     console.error(JSON.stringify({error:"EXECUTION_UNAVAILABLE",message:"Check the host before retrying. No automatic replay."}));
     process.exitCode = 1;
   }
+} else if (command === "claude-identity" && process.argv.length === 5) {
+  try {
+    const { claudeIdentity } = await import("./managed-claude.js");
+    console.log(JSON.stringify(await claudeIdentity(catalog, process.argv[4]!)));
+  } catch {
+    console.error("Cannot verify Claude login. Check absolute paths, account and subscription.");
+    process.exitCode = 1;
+  }
+} else if (command === "execution-serve" && process.argv.length === 4) {
+  const fail = () => {
+    console.error("Cannot start execution service. Check worker configuration, audit file and TLS.");
+    process.exitCode = 1;
+  };
+  try {
+    const { createClaudeService } = await import("./managed-claude.js");
+    const { server, host, port } = createClaudeService(catalog);
+    server.on("error", fail);
+    server.listen(port, host, () => {
+      const address = server.address();
+      if (address && typeof address !== "string") console.log("Execution service listening on port " + address.port);
+    });
+  } catch { fail(); }
 } else if (command === "policy-serve") {
   const { createPolicyService } = await import("./managed.js");
   const fail = () => {
@@ -172,6 +194,6 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
+  console.error("Usage: smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
   process.exitCode = 2;
 }

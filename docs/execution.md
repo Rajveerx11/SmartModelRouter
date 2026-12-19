@@ -21,7 +21,7 @@ This path is optional. The existing pickers and `smr policy-serve` do not send p
 }
 ```
 
-3. Import the service in the trusted process that owns the provider connection. Supply an implementation of `ExecutionHost`. The following example assumes your application already provides a `sessions` object.
+3. For Claude Code, follow the [worker setup](provider.md). For a custom adapter, import the service in the trusted process that owns the provider connection. Supply an implementation of `ExecutionHost`. The following example assumes your application already provides a `sessions` object.
 
 ```js
 import { createExecutionService } from "smart-model-router/execution";
@@ -82,5 +82,5 @@ A confirmation consumes the matching ticket before the server refreshes the gran
 
 - Remove a project from `executionProjects` to pause access for that employee. Changes take effect on the next check. A submitted job cannot be recalled. The pilot cannot prove that a person clicked a confirmation button in a custom client.
 - A ticket expires after two minutes. Task text lives in process memory while pending and during execution. Expired tickets are swept every ten seconds and before processing actions. Limits are eight pending tickets per employee and project, 256 total, 32 active requests and 1 MiB per message. Execution uses a two-minute request deadline.
-- `service.audit()` returns a copy of the latest 1,000 decision events within 24 hours. Events contain a server-generated request ID, time, scope, policy revision, status and optional model. They exclude prompts, answers, certificate fingerprints, session IDs and tickets. Unrecognized requests without a valid grant or ticket have no decision trace.
-- Restarting loses pending choices and audit history. The pilot has no shared ticket store, durable audit trail, provider integration or credential rotation service. Use a single instance for testing. The personal learning store stays separate.
+- By default, `service.audit()` returns a copy of the latest 1,000 decision events within 24 hours. Events contain a server-generated request ID, time, scope, policy revision, status and optional model. They exclude prompts, answers, certificate fingerprints, session IDs and tickets. Unrecognized requests without a valid grant or ticket have no decision trace.
+- Restarting clears pending choices. Custom adapters default to in-memory audit history. The [Claude Code worker](provider.md) persists decision events in SQLite for the configured retention period and supports administrator-managed credential rotation. Use a single instance for testing. The personal learning store stays separate.

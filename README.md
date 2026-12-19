@@ -4,7 +4,7 @@ Smart mode recommends a model locally and waits for your choice. The pilot conne
 
 ## Evaluation results
 
-![Terminal screenshot showing 117 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 124 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+ and the OpenSSL 3+ CLI for temporary test certificates.
 
@@ -47,6 +47,8 @@ Use Node.js 22.13+ and the host's own sign-in. Run `npm ci` once in the project.
 Try `npm run demo:execution` or the installed `smr demo execution` to see a team task run once, a duplicate confirmation get blocked and revoked access stop a pending task. The demo uses real local HTTPS and a simulated catalog. It makes no model calls.
 
 [Connect a trusted execution host](docs/execution.md) through the TypeScript API or `smr execution CONFIG`. The separate execution endpoint receives the task at preview time. It supports non-sensitive text only and requires an explicit project grant. Existing pickers keep their current behavior.
+
+The [Claude Code worker](docs/provider.md) connects each employee certificate to a separate login. Administrators specify included model IDs, invalidate old offers when access changes and set how long SQLite keeps decision records. The [integration tests](test/managed-claude.test.js) simulate model replies. A separate [live pilot](docs/provider.md#live-pilot) verified cancellation, one confirmed Haiku 5.5 request and the saved audit events. The draft exceeded the requested word limit.
 
 ## Managed policy pilot
 

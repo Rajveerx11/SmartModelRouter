@@ -16,3 +16,6 @@ results/*
 
 # User feedback, including SQLite journal files
 feedback.sqlite*
+
+# Local execution service audit and SQLite sidecars
+audit.sqlite*

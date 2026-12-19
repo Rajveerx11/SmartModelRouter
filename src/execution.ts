@@ -1,3 +1,4 @@
+import { memoryAudit, type ExecutionAudit } from "./audit.js";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:https";
 import type { IncomingMessage } from "node:http";
@@ -93,16 +94,13 @@ type Pending = {
   confirm: ReturnType<typeof prepare>["confirm"];
 };
 type Trace = TeamScope & { id: string; revision: number };
-type AuditEvent = Trace & { at: number; status: string; model?: string };
 
 // A separate listener. No existing policy-only endpoint accepts task text.
-export function createExecutionService(path: string, host: ExecutionHost) {
+export function createExecutionService(path: string, host: ExecutionHost, audit: ExecutionAudit = memoryAudit()) {
   const config = managedServer(path);
   const pending = new Map<string, Pending>();
-  let events: AuditEvent[] = [];
   function log(trace: Trace, status: string, model?: string, at = Date.now()) {
-    events.push({ ...trace, at, status, model });
-    if (events.length > 1000) events.shift();
+    audit.append({ ...trace, at, status, model });
   }
   function prune() {
     const now = Date.now();
@@ -111,7 +109,7 @@ export function createExecutionService(path: string, host: ExecutionHost) {
         pending.delete(key);
         log(p.trace, "expired", undefined, p.expires);
       }
-    events = events.filter((e) => e.at > now - 86_400_000);
+    audit.prune(now);
   }
   let active = 0;
   const server = createServer(config.tls, async (req, res) => {
@@ -140,7 +138,6 @@ export function createExecutionService(path: string, host: ExecutionHost) {
       const fingerprint = peer(req);
       const owner = JSON.stringify([organization, project, fingerprint]);
       const input = await body(req);
-      prune();
       let saved: Pending | undefined;
       if (input.action !== "preview") {
         saved = pending.get(input.ticket);
@@ -148,10 +145,15 @@ export function createExecutionService(path: string, host: ExecutionHost) {
         // Consume before any asynchronous work, even if access has been revoked.
         pending.delete(input.ticket);
         trace = saved.trace;
-        if (input.action === "cancel") {
-          log(trace, "cancelled");
-          return reply({ status: "cancelled" });
+        if (saved.expires <= Date.now()) {
+          log(trace, "expired", undefined, saved.expires);
+          return reply({ status: "denied" });
         }
+      }
+      prune();
+      if (input.action === "cancel") {
+        log(saved!.trace, "cancelled");
+        return reply({ status: "cancelled" });
       }
       const access = () => {
         const value = config.grant(fingerprint, organization, project);
@@ -196,8 +198,8 @@ export function createExecutionService(path: string, host: ExecutionHost) {
         if (pending.size >= 256 || [...pending.values()].filter((p) => p.owner === owner).length >= 8)
           return reply({ status: "busy" });
         const key = randomUUID();
-        pending.set(key, { owner, text, trace, confirm, expires: Date.now() + lifetime });
         log(trace, "offered", result.model);
+        pending.set(key, { owner, text, trace, confirm, expires: Date.now() + lifetime });
         return reply({ status: "preview", result, ticket: key });
       }
       if (!saved || saved.expires <= Date.now()) throw new Error();
@@ -217,17 +219,28 @@ export function createExecutionService(path: string, host: ExecutionHost) {
       return reply({ status: "completed", model, output: result.output });
     } catch {
       const status = submitted ? "unconfirmed" : "denied";
-      if (trace) log(trace, status, selected);
+      try {
+        if (trace) log(trace, status, selected);
+      } catch {
+        // A failed audit write must never cause a second submission or expose storage errors.
+        console.error("Execution audit unavailable.");
+      }
       return reply({ status });
     } finally {
       active--;
     }
   });
-  const timer = setInterval(prune, 10_000).unref();
+  const timer = setInterval(() => {
+    try {
+      prune();
+    } catch {
+      console.error("Execution audit maintenance failed.");
+    }
+  }, 10_000).unref();
   server.once("close", () => {
     clearInterval(timer);
     pending.clear();
-    events.length = 0;
+    audit.close();
   });
   return {
     server,
@@ -235,7 +248,7 @@ export function createExecutionService(path: string, host: ExecutionHost) {
     port: config.port,
     audit: () => {
       prune();
-      return structuredClone(events);
+      return audit.read();
     },
   };
 }

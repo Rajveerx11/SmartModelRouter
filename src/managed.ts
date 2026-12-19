@@ -19,10 +19,11 @@ const service = z.strictObject({
 const client = z.strictObject({
   ...certificates, endpoint: z.string().url(), organization: identifier, project: identifier,
 });
+export const fingerprint256 = z.string().regex(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 const directory = z.strictObject({
   organization: identifier,
   members: z.array(z.strictObject({
-    fingerprint256: z.string().regex(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/),
+    fingerprint256,
     executionProjects: z.array(identifier).max(512).default([]),
     team: identifier, projects: z.array(identifier).min(1).max(512), sensitive: z.boolean().default(false),
   })),

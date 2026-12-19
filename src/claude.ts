@@ -14,14 +14,20 @@ const aliases = new Map<string, State["level"]>([
   ["haiku", "routine"], ["sonnet", "standard"], ["opus", "complex"], ["fable", "extended"],
 ]);
 
+export const claudeLogin = z.object({
+  loggedIn: z.literal(true), authMethod: z.literal("claude.ai"), apiProvider: z.literal("firstParty"),
+  subscriptionType: z.enum(["pro", "max", "ultra", "team", "enterprise"]),
+  email: z.string().min(1), orgId: z.string().nullish(),
+});
+
 export function claudeSession(input: unknown) {
-  const status = z.object({
-    loggedIn: z.literal(true), authMethod: z.literal("claude.ai"), apiProvider: z.literal("firstParty"),
-    subscriptionType: z.enum(["pro", "max", "ultra", "team", "enterprise"]),
-    email: z.string().min(1), orgId: z.string().nullish(),
-  }).safeParse(input);
+  const status = claudeLogin.safeParse(input);
   check(status.success, "Claude Code could not confirm a first-party subscription.");
   return createHash("sha256").update(JSON.stringify(status.data)).digest("hex");
+}
+
+export function claudeLevel(alias: string) {
+  return aliases.get(alias);
 }
 
 async function session() {
@@ -31,11 +37,13 @@ async function session() {
 
 // Use the signed-in native client only after confirmation. Pass the task on
 // stdin. Multiple billed models or an unexpected model make attribution unsafe.
-async function submitClaude(alias: string, text: string, signal?: AbortSignal) {
-  const child = promisify(execFile)("claude", [
-    "-p", "--model", alias, "--output-format", "json", "--no-session-persistence",
+export async function submitClaude(alias: string, text: string, signal?: AbortSignal,
+  worker?: { executable: string; cwd: string; env: NodeJS.ProcessEnv; modelId: string }) {
+  const child = promisify(execFile)(worker?.executable ?? "claude", [
+    "-p", "--model", worker?.modelId ?? alias, "--output-format", "json", "--no-session-persistence",
     "--safe-mode", "--tools", "", "--strict-mcp-config", "--permission-mode", "dontAsk",
-  ], {timeout:180_000, maxBuffer:2_097_152, signal, encoding:"utf8"});
+    ...(worker ? ["--disable-slash-commands", "--setting-sources", "", "--permission-prompts", "none"] : []),
+  ], {cwd:worker?.cwd, env:worker?.env, timeout:180_000, maxBuffer:2_097_152, signal, encoding:"utf8"});
   child.child.stdin?.on("error", () => {});
   child.child.stdin?.end(text);
   const {stdout} = await child.catch(error => {
@@ -49,7 +57,8 @@ async function submitClaude(alias: string, text: string, signal?: AbortSignal) {
     stop_reason:z.string().nullish(),
   }).parse(JSON.parse(stdout));
   const models = Object.keys(response.modelUsage ?? {});
-  const matched = models.length === 1 && new RegExp("^claude-" + alias + "(?:-|$)").test(models[0]!);
+  const matched = models.length === 1 && (worker ? models[0] === worker.modelId
+    : new RegExp("^claude-" + alias + "(?:-|$)").test(models[0]!));
   return {answer:response.result, verified:matched && response.stop_reason === "end_turn"};
 }
 
