@@ -101,7 +101,7 @@ function consequence(text: string): State["risk"] {
   if (/\b(delete|drop|wipe|erase|truncate|deploy|transfer funds|charge|refund|revoke|production)\b/.test(text))
     return "critical";
   // A request to contact someone has different consequences from drafting copy.
-  if (/(?:^|[.!?;\n] *|\b(?:please|then|also|and|you|to) )(?:(?:directly|now) )?(?:e-?mail|message|notify|contact|forward|share) (?!draft\b|template\b|subject\b|copy\b)\S/.test(text))
+  if (/(?:^|[.!?;\n] *|\b(?:please|then|also|and|(?<!-)you|to) )(?:(?:directly|now) )?(?:e-?mail|message|notify|contact|forward|share) (?!draft\b|template\b|subject\b|copy\b)\S/.test(text))
     return "review";
   if (/\b(send|publish|post|push|merge|pay|contracts?|penalty|terms|accept|sign(?![- ]up\b)|payments?|customer data)\b/.test(text))
     return "review";

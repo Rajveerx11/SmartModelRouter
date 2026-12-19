@@ -13,3 +13,6 @@ results/*
 !results/*.md
 !results/issues-rules-*.json
 !results/practical-summary.json
+
+# User feedback, including SQLite journal files
+feedback.sqlite*

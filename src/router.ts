@@ -1,3 +1,5 @@
+import { adjust, bucketFor, type Rating } from "./feedback.js";
+export type { Rating } from "./feedback.js";
 import { analyze } from "./analyze.js";
 import { levels, request, type State } from "./contract.js";
 export type { Request, State } from "./contract.js";
@@ -23,13 +25,13 @@ const descriptions: Record<State["level"], string> = {
   extended: "This looks like a long project with multiple stages.",
 };
 
-export function recommend(input: unknown) {
+export function recommend(input: unknown, ratings?: readonly Rating[]) {
   const parsed = request.safeParse(input);
   if (!parsed.success) throw new TypeError("Invalid routing request");
   const req = parsed.data;
   const { state, needsDetail, htmlFile, explanation } = analyze(req.task);
   const common = {
-    version: 1, policyVersion: "rules-8", requestId: req.requestId, state,
+    version: 1, policyVersion: "rules-9", requestId: req.requestId, state,
     reviewRequired: state.risk !== "low",
   };
   function abstain(code: Exclude<keyof typeof reasons, "MORE_DETAIL" | "KEEP_ACTIVE" | "FIT">) {
@@ -83,11 +85,17 @@ export function recommend(input: unknown) {
       || (a.key < b.key ? -1 : 1));
   if (!best) return abstain("LEVEL_REQUIRED");
 
+  const keys = [best, ...others].map(m => m.key);
+  const bucket = ratings && bucketFor(req.harness, req.task, state);
+  const change = bucket && ratings ? adjust(keys, bucket, ratings) : undefined;
+  const model = change?.model ?? best.key;
   const code = best.key === req.active ? "KEEP_ACTIVE" : "FIT";
   const requirements = constraints.length ? " This requires " + constraints.join(" and ") + "." : "";
   return {
-    ...common, decision: "recommend" as const, code,
-    model: best.key, alternatives: others.map(m => m.key),
-    reason: (explanation ?? descriptions[state.level]) + requirements + " " + reasons[code],
+    ...common, decision: "recommend" as const,
+    ...(bucket ? { feedbackBucket: bucket } : {}),
+    code: change ? "FEEDBACK" as const : code,
+    model, alternatives: keys.filter(key => key !== model),
+    reason: (explanation ?? descriptions[state.level]) + requirements + " " + (change?.reason ?? reasons[code]),
   };
 }

@@ -1,3 +1,4 @@
+import type { History } from "./history.js";
 import { advise, assertFresh, candidate, check, choices, inclusionPrompt, message, modelId, type Catalog } from "./live.js";
 
 // Narrow public Pi extension surface. Pi supplies the runtime, including auth.
@@ -71,18 +72,29 @@ export default function smart(pi: Pi) {
       if (!ctx.hasUI) return;
       if (running) return ctx.ui.notify("A model choice is already pending.", "warning");
       running = true;
+      let history: History | undefined;
       try {
         const before = snapshot(pi, ctx).catalog;
+        const feedback = /^--feedback(?:\s+|$)/;
+        if (feedback.test(args)) {
+          args = args.replace(feedback, "");
+          try {
+            history = (await import("./history.js")).openHistory();
+          } catch {
+            ctx.ui.notify("Local feedback unavailable. Using the default rules.", "warning");
+          }
+        }
         let text = (args || await ctx.ui.input("Task for Smart mode", "", timeout))?.trim();
         if (!text) return;
         const answer = await ctx.ui.input(inclusionPrompt(before), "included or model IDs", timeout);
         if (!answer?.trim()) return;
-        let result = advise(before, text, answer);
+        const ratings = history?.ratings();
+        let result = advise(before, text, answer, undefined, ratings);
         while (result.decision === "clarify") {
           const detail = await ctx.ui.input(result.reason, "", timeout);
           if (!detail?.trim()) return;
           text += "\n" + detail;
-          result = advise(before, text, answer);
+          result = advise(before, text, answer, undefined, ratings);
         }
         if (result.decision === "abstain") return ctx.ui.notify(result.reason, "warning");
         const options = choices(result, before.active);
@@ -120,10 +132,20 @@ export default function smart(pi: Pi) {
           JSON.stringify(before.models) === JSON.stringify(selected.models), "Pi changed during selection. Check the current model.");
         if (action === selectOnly) return ctx.ui.notify("Selected " + model.id + ". No prompt sent.");
         pi.sendUserMessage(text, { expandPromptTemplates: false });
+        if (history && result.feedbackBucket) {
+          try {
+            const id = history.ticket(result.feedbackBucket, [chosen.key]);
+            ctx.ui.notify("After completion, rate from the router directory with npm run feedback -- rate " +
+              id + " pass (or fail).", "info");
+          } catch {
+            ctx.ui.notify("Handed off to Pi. Feedback unavailable.", "warning");
+          }
+        }
       } catch (error) {
         ctx.ui.notify(message(error), "error");
       } finally {
         running = false;
+        history?.close();
       }
     },
   });

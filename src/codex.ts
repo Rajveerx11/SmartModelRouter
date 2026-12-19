@@ -1,3 +1,4 @@
+import type { History } from "./history.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { advise, assertFresh, candidate, check, choices, HostError, inclusionPrompt, modelId, type Catalog } from "./live.js";
@@ -160,7 +161,7 @@ export async function sendOnce(server: Server, threadId: string, model: string, 
 export type Ask = (question: string) => Promise<string>;
 type Print = (text: string) => void;
 
-export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false) {
+export async function runCodex(server: Server, ask: Ask, print: Print, inspectOnly = false, history?: History) {
   const before = await discover(server);
   if (inspectOnly) {
     print("Codex subscription detected. Profiled candidates (per-model inclusion unverified):");
@@ -171,12 +172,13 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
   if (!answer) return;
   let text = (await ask("Task")).trim();
   if (!text) return;
-  let result = advise(before, text, answer);
+  const ratings = history?.ratings();
+  let result = advise(before, text, answer, undefined, ratings);
   while (result.decision === "clarify") {
     const more = (await ask(result.reason)).trim();
     if (!more) return;
     text += "\n" + more;
-    result = advise(before, text, answer);
+    result = advise(before, text, answer, undefined, ratings);
   }
   print(result.reason);
   if (result.code === "WEB_SEARCH_REQUIRED") print("If allowed, start Codex Smart mode with --search for live search.");
@@ -206,4 +208,14 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
   if (confirmation.trim() !== "send") return;
   assertFresh(before, await discover(server));
   await sendOnce(server, opened.thread.id, model, text, print);
+  if (history && result.feedbackBucket) {
+    try {
+      const outcome = (await ask("Did " + model + " solve this task? Type pass or fail, or Enter to skip")).trim();
+      if (outcome !== "pass" && outcome !== "fail") return;
+      history.save(result.feedbackBucket, selected.key, outcome);
+      print("Rating saved locally.");
+    } catch {
+      print("Turn completed. Rating was not saved.");
+    }
+  }
 }

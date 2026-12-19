@@ -368,3 +368,68 @@ test("reroutes and tool attempts abort the quality run without replay or compari
     assert.equal(host.calls.filter(c => c.method==="turn/interrupt").length,1);
   }
 });
+
+test("Codex feedback rates the actual override only after completion",async()=>{
+  const saved = [];
+  const history = {ratings:()=>[],save:(...row)=>saved.push(row)};
+  const rate = (server,answers) => runCodex(server,async()=>answers.shift(),()=>{},false,history);
+  await rate(fakeServer(),["included",draft,"2","send","pass"]);
+  assert.deepEqual(saved,[["codex/writing/routine/text/short","openai-codex/"+astra,"pass"]]);
+  await rate(fakeServer(),["included",draft,"1","send",""]);
+  await rate(fakeServer(),["included",draft,"1","","fail"]);
+  await assert.rejects(rate(fakeServer({"turn/start":{turn:{id:"t",status:"failed"}}}),[...liveAnswers,"fail"]));
+  assert.equal(saved.length,1);
+});
+
+test("Pi feedback creates a ticket only for a handoff and strips the option from the prompt",async t=>{
+  const {mkdtempSync,rmSync,existsSync} = await import("node:fs");
+  const {tmpdir} = await import("node:os");
+  const {join} = await import("node:path");
+  const {openHistory} = await import("../dist/history.js");
+  const root = mkdtempSync(join(tmpdir(),"smr-pi-"));
+  const previous = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = root;
+  t.after(()=>{
+    if (previous===undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME=previous;
+    rmSync(root,{recursive:true,force:true});
+  });
+  await piSession().run();
+  assert.ok(!existsSync(join(root,"smart-model-router")));
+  const h = piSession();
+  await h.run("--feedback "+draft);
+  assert.equal(h.sent[0].text,draft);
+  const id = h.messages.join(" ").match(/rate ([0-9a-f]{16})/)?.[1];
+  assert.ok(id);
+  const history = openHistory(root);
+  assert.deepEqual(history.ratings(),[]);
+  history.rate(id,"fail");
+  assert.equal(history.ratings()[0].model,"openai-codex/"+luna);
+  history.close();
+});
+
+test("Codex learns from rated turns after reopening and never switches without a choice", async t=>{
+  const {mkdtempSync,rmSync} = await import("node:fs");
+  const {tmpdir} = await import("node:os");
+  const {join} = await import("node:path");
+  const {openHistory} = await import("../dist/history.js");
+  const root = mkdtempSync(join(tmpdir(),"smr-codex-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const turns = [];
+  for (let i=0; i<4; i++) {
+    const history = openHistory(root);
+    const server = fakeServer();
+    const output = [];
+    const answers = i===3 ? ["included",draft,""] : [...liveAnswers,"fail"];
+    try {
+      await runCodex(server,async()=>answers.shift(),line=>output.push(line),false,history);
+      turns.push(...server.turns());
+      if (i===3) {
+        assert.match(output.join("\n"),/0\/3 recent ratings/);
+        assert.ok(output.includes("1. "+astra+" (recommended) (current)"));
+        assert.equal(history.ratings().length,3);
+      }
+    } finally { history.close(); }
+  }
+  assert.deepEqual(turns.map(t=>t.params.model),[luna,luna,luna]);
+});

@@ -22,7 +22,9 @@
     "benchmark:choices": "npm run --silent build && node benchmark/choices.mjs",
     "benchmark:work": "npm run --silent build && node benchmark/offline.mjs --work",
     "benchmark:issues": "npm run --silent build && node benchmark/issues.mjs",
-    "verify": "npm run --silent build && node benchmark/verify.mjs"
+    "verify": "npm run --silent build && node benchmark/verify.mjs",
+    "feedback": "npm run --silent build && node dist/cli.js feedback",
+    "demo:feedback": "npm run --silent build && node benchmark/feedback.mjs"
   },
   "dependencies": {
     "zod": "^4.6.7"

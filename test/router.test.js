@@ -270,3 +270,9 @@ test("an explicit draft-only instruction never hides a separate action or prior 
   assert.equal(choose("Sort it out for me.").decision,"clarify");
   assert.equal(choose("Sort it out for me.",{previous:choose("Diagnose a race condition").state}).state.level,"complex");
 });
+
+test("thank-you drafts are distinct from a separate instruction to email someone",()=>{
+  assert.equal(choose("Draft a thank-you email to Sam").reviewRequired,false);
+  assert.equal(choose("Could you email Sam a thank-you note?").reviewRequired,true);
+  assert.equal(choose("Draft a thank-you email and then email Sam.").reviewRequired,true);
+});

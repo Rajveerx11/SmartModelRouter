@@ -1,10 +1,10 @@
 # Smart Model Router
 
-Smart mode recommends a model locally and waits for your choice. The pilot connects to Pi and Codex. Claude Code has a manual handoff. [Phase 3](benchmark/README.md) measures routing decisions, user choices and answer quality separately.
+Smart mode recommends a model locally and waits for your choice. The pilot connects to Pi and Codex. Claude Code has a manual handoff. [Local feedback](#local-feedback) can adapt later suggestions to your ratings. [Phase 3](benchmark/README.md) measures routing decisions, user choices and answer quality separately.
 
 ## Evaluation results
 
-![Terminal screenshot showing 52 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+![Terminal screenshot showing 61 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
 
 **Reproduce the checks** with Node.js 22.13+.
 
@@ -19,7 +19,7 @@ The command runs the tests and both routing suites locally. The lower table disp
 | --- | --- | --- |
 | [Development](results/routing.md) | 60/60 | Expected tier, clarification or abstention and risk label |
 | [Workplace](results/work.md) | 32/32 | Routing, review flags and required tools across four job categories |
-| [Read-only restrictions](results/issues-rules-8.json) | 500/500 edits blocked | Recognition of edit instructions paired with public SWE-bench issues |
+| [Read-only restrictions](results/issues-rules-9.json) | 500/500 edits blocked | Recognition of edit instructions paired with public SWE-bench issues |
 | [Live answer checks](benchmark/practical.mjs) | 3/3 Smart picks passed | Campaign profitability, inventory replay and constrained staffing |
 
 Both simulated catalogs use the same 92 project-defined cases. These are regression checks. No SWE-bench issues were solved. Each live model got one attempt per task. Sol also passed all three, so the trial leaves open when Astra is worth using.
@@ -40,7 +40,29 @@ Use Node.js 22.13+ and the host's own sign-in. Run `npm ci` once in the project.
 
 **First run.** Pi and Codex show the models that match the pilot profiles. Type `included` only if every listed ID is included in your plan without extra charges. Otherwise enter just the included IDs separated by spaces. Press Enter to cancel if unsure. The list alone cannot prove per-model pricing or access. This confirmation lasts for one request.
 
-**Try a safe selection.** In Pi choose **Select model only**. In Codex press Enter at the final prompt. Both let you inspect the flow without sending the task. Choosing **Switch and send once** in Pi or typing `send` at the final Codex prompt uses your account and can run tools. The router stores no log of your prompt or choice. The host's own history, hooks and provider settings still apply.
+**Try a safe selection.** In Pi choose **Select model only**. In Codex press Enter at the final prompt. Both let you inspect the flow without sending the task. Choosing **Switch and send once** in Pi or typing `send` at the final Codex prompt uses your account and can run tools. The default picker saves no prompt or choice history. The host's own history, hooks and provider settings still apply.
+
+## Local feedback
+
+Try `npm run demo:feedback` for a simulated example. Three failed writing tasks move the next suggestion from Luna to Sol. A translation still goes to Luna. The demo spends no quota and saves nothing.
+
+Feedback is opt-in for each session or Pi command. You always choose the model.
+
+| Host | Enable | Rate the completed result |
+| --- | --- | --- |
+| Codex | `npm run codex -- --feedback` | Enter `pass`, `fail` or press Enter to skip after a completed turn. An override rates the model you selected. |
+| Claude Code | `npm run claude -- --feedback` | After using the suggested handoff, run `npm run feedback -- rate ID pass sonnet` in this project. Substitute the printed ID, outcome and alias you actually used. |
+| Pi | `/smart --feedback Draft a meeting reminder` | After **Switch and send once** finishes, run `npm run feedback -- rate ID fail` in this project with the printed ID and your outcome. |
+
+**How it learns.** The router uses up to ten ratings per model from the last 90 days. Ratings are grouped by harness, task family, task level, tool mode and context size. A default model needs at least three ratings with at most one-third passing before Smart looks for an alternative. It first prefers an eligible model with at least three ratings and at least two-thirds passing. Otherwise it can try an unrated model or one with at least half passing. The suggestion explains the change. These are pilot settings. A few ratings cannot establish which model is generally better.
+
+Only models that already meet the task level, tools and access policy can move up the list. Sensitive, review-required, image and unclassified tasks skip feedback. Choosing a model, cancelling or leaving a rating blank never counts as a result. The [feedback tests](test/feedback.test.js) use synthetic ratings. The Codex results above predate feedback.
+
+**Storage.** Ratings and one-use handoff IDs stay in `$XDG_STATE_HOME/smart-model-router/feedback.sqlite` or `~/.local/state/smart-model-router/feedback.sqlite`. Ratings contain the group, model ID, outcome and time. Pending handoffs include offered model IDs and expire after seven days. Expired rows are removed when the store opens. Prompts, responses and account identifiers stay out of this database. The same OS user shares ratings across projects and accounts within each harness.
+
+- `npm run feedback -- stats` shows recent ratings.
+- `npm run feedback -- reset --confirm` clears all local ratings and pending IDs.
+- Omit `--feedback` to use the default rules and skip local history.
 
 ## What each integration supports
 
@@ -79,7 +101,7 @@ npm test
 node dist/cli.js recommend < examples/claude.json
 ```
 
-The CLI accepts one JSON object on stdin (up to 1 MiB) and prints one JSON result. Invalid input exits with status 1 and a generic error. TypeScript callers can use `recommend(request)` from [the router](src/router.ts). See [the schema](src/contract.ts) for valid fields.
+The CLI accepts one JSON object on stdin (up to 1 MiB) and prints one JSON result. Invalid input exits with status 1 and a generic error. TypeScript callers can use `recommend(request)` from [the router](src/router.ts). See [the schema](src/contract.ts) for valid fields. TypeScript hosts can pass `recommend(request, ratings)` with trusted [ratings](src/feedback.ts) ordered oldest first. Pass an empty array to get the initial `feedbackBucket` for a supported task. Keep ratings outside the JSON request.
 
 - The calling app supplies a trusted, session-specific catalog. Each candidate must be allowed, accessible, covered by an included subscription and from an allowed provider. Mark uncertain billing or access as `unknown`. Never include tokens or keys.
 - Supply `task.contextTokens` as total required space including history, tools and reserved output. The interactive demos assume 4,096 tokens. Mark required images and tools explicitly. Sensitive tasks require an additional provider allowlist.

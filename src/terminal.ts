@@ -1,3 +1,4 @@
+import type { History } from "./history.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { check, message } from "./live.js";
@@ -6,6 +7,7 @@ import { runCodex } from "./codex.js";
 import { runClaude } from "./claude.js";
 
 export async function terminal(host: "codex" | "claude", flags: string[]) {
+  let history: History | undefined;
   let server: CodexServer | undefined;
   const controller = new AbortController();
   const stop = () => {
@@ -24,17 +26,26 @@ export async function terminal(host: "codex" | "claude", flags: string[]) {
     return rl.question(title + "\n> ", { signal });
   };
   try {
-    check(flags.every(f => f === "--check" || (host === "codex" && f === "--search")), "Unsupported live option.");
+    check(flags.every(f => f === "--feedback" || f === "--check" || (host === "codex" && f === "--search")), "Unsupported live option.");
     check(rl || inspectOnly, "Live selection requires an interactive terminal. Use --check for discovery only.");
-    if (host === "claude") return await runClaude(ask, console.log, inspectOnly);
+    if (!inspectOnly && flags.includes("--feedback")) {
+      try {
+        history = (await import("./history.js")).openHistory();
+        console.log("Local feedback enabled. Only rate completed work.");
+      } catch {
+        console.error("Local feedback unavailable. Using the default rules.");
+      }
+    }
+    if (host === "claude") return await runClaude(ask, console.log, inspectOnly, history);
     server = new CodexServer(flags.includes("--search"));
     await server.initialize();
-    await runCodex(server, ask, console.log, inspectOnly);
+    await runCodex(server, ask, console.log, inspectOnly, history);
   } catch (error) {
     console.error(controller.signal.aborted || (error instanceof Error && error.name === "AbortError")
       ? "Cancelled or timed out. No automatic retry." : message(error));
     process.exitCode = 1;
   } finally {
+    history?.close();
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     rl?.close();

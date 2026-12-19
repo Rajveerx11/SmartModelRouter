@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { recommend, type Request, type State } from "./router.js";
+import { recommend, type Rating, type Request, type State } from "./router.js";
 
 // These are provisional task profiles, not provider entitlements. Exact IDs only.
 const profiles = new Map<string, State["level"]>([
@@ -57,7 +57,7 @@ export function inclusionPrompt(catalog: Catalog) {
     "\nConfirm plan access without extra credits. Type included for all, or enter only included IDs. Enter cancels.";
 }
 
-export function advise(catalog: Catalog, text: string, answer: string, previous?: State) {
+export function advise(catalog: Catalog, text: string, answer: string, previous?: State, ratings?: readonly Rating[]) {
   const request: Request = {
     version: 1, requestId: randomUUID(), harness: catalog.harness,
     active: catalog.active, allowedProviders: ["openai-codex"],
@@ -65,7 +65,7 @@ export function advise(catalog: Catalog, text: string, answer: string, previous?
     // Conservative prompt estimate plus headroom for system instructions and output.
     task: { text, contextTokens: catalog.historyTokens + Buffer.byteLength(text) + 16384, previous },
   };
-  return recommend(request);
+  return recommend(request, ratings);
 }
 
 type Recommendation = Extract<ReturnType<typeof recommend>, { decision: "recommend" }>;

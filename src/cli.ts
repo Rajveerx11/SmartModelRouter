@@ -69,7 +69,15 @@ async function demo(catalog: "claude" | "gpt") {
 }
 
 const [command, catalog = "claude"] = process.argv.slice(2);
-if (command === "codex" || command === "claude") {
+if (command === "feedback") {
+  try {
+    const { feedbackCommand } = await import("./history.js");
+    feedbackCommand(process.argv.slice(3));
+  } catch {
+    console.error("Feedback unavailable. Check local storage, ticket age, model and whether this rating was already recorded.");
+    process.exitCode = 1;
+  }
+} else if (command === "codex" || command === "claude") {
   const { terminal } = await import("./terminal.js");
   await terminal(command, process.argv.slice(3));
 } else if (command === "recommend") {
@@ -87,6 +95,6 @@ if (command === "codex" || command === "claude") {
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search]  |  smr claude [--check]");
+  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search] [--feedback]  |  smr claude [--check] [--feedback]  |  smr feedback stats");
   process.exitCode = 2;
 }

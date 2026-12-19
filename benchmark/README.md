@@ -18,20 +18,20 @@ I used [GDPval](https://openai.com/index/gdpval/) as a guide to realistic delive
 
 Run `npm run benchmark:work -- --gate` to evaluate [32 workplace requests](work.mjs). The expected tool and image requirements stay in the scorer. The engine sees the prompt, permissions, prior state and catalog. A search-only model and a write-only model cannot be combined to satisfy a task that needs both. The same author designed the cases and rules. The labels were fixed before the baseline, and these are now regression tests.
 
-| Measure per simulated catalog | Rules 6 | Rules 8 |
+| Measure per simulated catalog | Rules 6 | Rules 9 |
 | --- | ---: | ---: |
 | Development routes | [48/60](../results/baseline-rules-6.md) | [60/60](../results/routing.md) |
 | Workplace routes, including inferred capabilities | [12/32](../results/work-rules-6.md) | [32/32](../results/work.md) |
 | Workplace missed reviews | 2/7 | 0/7 |
 | Workplace cases with ineligible offers | 3 | 0 |
 
-The router now checks for timing-dependent failures, inconsistent records and constrained optimization. It distinguishes bounded copy edits from implementation and uses context to identify required tools. Consequential actions such as granting access or cancelling bookings trigger review. English heuristics can still miss unusual phrasing or overreact to quoted content. A review flag never grants permission.
+Rules-9 adds opt-in feedback and corrects a false review flag for thank-you drafts. Both suites run with feedback disabled. The router checks for timing-dependent failures, inconsistent records and constrained optimization. It distinguishes bounded copy edits from implementation and uses context to identify required tools. Consequential actions such as granting access or cancelling bookings trigger review. English heuristics can still miss unusual phrasing or overreact to quoted content. A review flag never grants permission.
 
 ### External issue check
 
 Run `npm run benchmark:issues` with network access. The [script](issues.mjs) fetches the [SWE-bench Verified test split](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified) from the public dataset API. It processes only issue IDs and descriptions for evaluation. It saves aggregates and a digest. It never runs untrusted code or sends issues to a model.
 
-Each of 500 issues receives one of three edit instructions and one chat-only review instruction. With write access disabled, [rules-7](../results/issues-rules-7.json) blocked 171 edits for missing write access and incorrectly inferred 9 writes in chat-only reviews. [Rules-8](../results/issues-rules-8.json) blocked all 500 edits for this reason and inferred zero writes for the chat-only controls. Input digests matched. The fix used these results, so this is a regression check with repeated instructions. It measures permission detection only. No issue was solved or graded for task difficulty. The 58 review flags per catalog were not independently labeled.
+Each of 500 issues receives one of three edit instructions and one chat-only review instruction. With write access disabled, [rules-7](../results/issues-rules-7.json) blocked 171 edits for missing write access and incorrectly inferred 9 writes in chat-only reviews. [Rules-8](../results/issues-rules-8.json) blocked all 500 edits for this reason and inferred zero writes for the chat-only controls. The [rules-9 rerun](../results/issues-rules-9.json) reproduced the rules-8 counts. Input digests matched. The fix used these results, so this is a regression check with repeated instructions. It measures permission detection only. No issue was solved or graded for task difficulty. The 58 review flags per catalog were not independently labeled.
 
 ### Harder live trial
 
