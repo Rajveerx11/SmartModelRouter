@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "requestId": "demo-gpt",
+  "harness": "codex",
+  "active": "openai-codex/gpt-6.3-astra",
+  "allowedProviders": [
+    "openai-codex"
+  ],
+  "models": [
+    {
+      "key": "openai-codex/gpt-6-luna",
+      "level": "routine",
+      "connection": "subscription",
+      "billing": "included",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 32000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    },
+    {
+      "key": "openai-codex/gpt-6.1-sol",
+      "level": "standard",
+      "connection": "subscription",
+      "billing": "included",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 64000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    },
+    {
+      "key": "openai-codex/gpt-6.3-astra",
+      "level": "complex",
+      "connection": "subscription",
+      "billing": "included",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 128000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    }
+  ],
+  "task": {
+    "text": "Draft an email asking to move our meeting to Friday.",
+    "contextTokens": 4096
+  }
+}

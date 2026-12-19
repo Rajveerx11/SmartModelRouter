@@ -1,0 +1,370 @@
+import { runQuality } from "../benchmark/quality.mjs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import smart from "../dist/pi.js";
+import { discover, runCodex } from "../dist/codex.js";
+import { claudeSession } from "../dist/claude.js";
+
+const luna = "gpt-6-luna";
+const astra = "gpt-6.3-astra";
+const draft = "Draft a short email";
+const news = "Gather the latest AI news and create an HTML file";
+const model = id => ({ model: id, isDefault: id === astra, hidden: false, inputModalities: ["text"] });
+const liveAnswers = ["included", draft, "1", "send"];
+
+test("explicit web search requires live search and only reports confirmed tool use", async () => {
+  const prompt = "Use web search to research two clothing brands.";
+  const disabled = fakeServer({"config/read": {config: { web_search: "disabled" }}});
+  assert.match(await run(disabled, ["included", prompt]), /WEB_SEARCH_REQUIRED|--search/);
+  assert.equal(disabled.turns().length, 0);
+  const host = fakeServer();
+  const start = host.results["turn/start"];
+  host.results["turn/start"] = () => {
+    for (const turnId of ["other", "turn", "turn"]) {
+      host.notify("item/completed", {turnId, item: {type:"webSearch", query:"private"}});
+    }
+    return start();
+  };
+  const output = await run(host, ["included", prompt, "1", "send"]);
+  assert.equal(output.match(/Codex completed a web search/g)?.length, 1);
+  assert.doesNotMatch(output, /private/);
+  const local = await run(disabled, ["included", "Draft an email. Do not use web search.", "1", "send"]);
+  assert.doesNotMatch(local, /Codex completed a web search|--search/);
+});
+
+function fakeServer(overrides = {}) {
+  const calls = [];
+  const results = {
+    "account/read": { userId: "person", account: { type: "chatgpt", planType: "plus" } },
+    "config/read": { config: { model: astra, web_search: "live", sandbox_mode: "workspace-write" } },
+    "configRequirements/read": { requirements: null },
+    "account/rateLimits/read": { ordinaryUsageAllowed: true, accountId: "workspace", rateLimits: {} },
+    "modelProvider/capabilities/read": { webSearch: true },
+    "model/list": { data: [model(luna), model(astra)], nextCursor: null },
+    "thread/start": ({model}) => ({ thread: { id: "thread" }, model, modelProvider: "openai", sandbox: { type: "workspaceWrite" } }),
+    "turn/start": () => {
+      server.notify("item/completed", { turnId: "other", item: { type: "agentMessage", text: "wrong turn" } });
+      server.notify("item/completed", { turnId: "turn", item: { type: "agentMessage", text: "answer" } });
+      server.notify("turn/completed", { turn: { id: "turn", status: "completed" } });
+      return { turn: { id: "turn", status: "inProgress" } };
+    },
+    "turn/interrupt": {},
+    ...overrides,
+  };
+  const server = {
+    calls, results,
+    async call(method, params) {
+      calls.push({ method, params });
+      assert.ok(Object.hasOwn(results, method), method);
+      return typeof results[method] === "function" ? results[method](params) : results[method];
+    },
+    notify(method, params) { this.onNotice?.({ method, params: { threadId: "thread", ...params } }); },
+    turns() { return calls.filter(c => c.method === "turn/start"); },
+  };
+  return server;
+}
+
+async function run(server, inputs = liveAnswers) {
+  const output = [];
+  let i = 0;
+  await runCodex(server, async () => {
+    assert.ok(i < inputs.length, "unexpected question");
+    return inputs[i++];
+  }, line => output.push(line));
+  return output.join("\n");
+}
+
+test("Codex accepts one explicit choice, including an override, and never puts text in discovery", async () => {
+  for (const [choice, expected] of [["1", luna], ["2", astra]]) {
+    const host = fakeServer();
+    const out = await run(host, ["included", draft, choice, "send"]);
+    assert.match(out, /answer/);
+    assert.doesNotMatch(out, /wrong turn/);
+    assert.equal(host.turns().length, 1);
+    assert.equal(host.turns()[0].params.model, expected);
+    assert.equal(host.turns()[0].params.input[0].text, draft);
+    assert.ok(!JSON.stringify(host.calls.filter(c => c.method !== "turn/start")).includes(draft));
+    assert.equal(host.calls.filter(c => c.method === "model/list").length, 2);
+  }
+});
+
+test("Codex respects included IDs, supports clarification and does not broaden access", async () => {
+  const host = fakeServer();
+  await run(host, [astra, "Handle this", draft, "1", "send"]);
+  assert.equal(host.turns()[0].params.model, astra);
+  assert.equal(host.turns()[0].params.input[0].text, "Handle this\n" + draft);
+  await assert.rejects(run(fakeServer(), ["fake", draft]), /included/);
+});
+
+test("Codex cancellation, invalid choice, missing confirmation, high risk and missing tools never send", async () => {
+  for (const answers of [
+    [""], ["included", ""], ["included", "Go ahead", ""], ["included", draft, ""],
+    ["included", draft, "99"], ["included", draft, "1", "yes"],
+    ["included", "Delete the production database", "1"], ["included", news],
+  ]) {
+    const host = fakeServer({ "config/read": { config: {} } });
+    await run(host, answers);
+    assert.equal(host.turns().length, 0);
+  }
+});
+
+test("Codex refuses unverified logins, metering, limited accounts and managed exclusions", async () => {
+  for (const overrides of [
+    { "account/read": { account: null } },
+    { "account/read": { account: { type: "apiKey" } } },
+    { "account/read": { userId: "u", account: { type: "chatgpt", planType: "unknown" } } },
+    { "account/rateLimits/read": { ordinaryUsageAllowed: null } },
+    { "account/rateLimits/read": { ordinaryUsageAllowed: false, accountId: "w", rateLimits: {} } },
+    { "account/rateLimits/read": { ordinaryUsageAllowed: true, accountId: "w", rateLimits: { spendControlReached: true } } },
+    { "config/read": { config: { model_provider: "custom" } } },
+    { "config/read": { config: { service_tier: "priority" } } },
+    { "configRequirements/read": { requirements: { allowedModelProviders: [] } } },
+    { "configRequirements/read": { requirements: { allowLocal: false } } },
+  ]) {
+    const host = fakeServer(overrides);
+    await assert.rejects(run(host));
+    assert.equal(host.turns().length, 0);
+  }
+});
+
+test("Codex catalogs handle pagination, hidden records, unknown IDs, duplicate IDs and cycles", async () => {
+  const host = fakeServer({
+    "model/list": ({cursor}) => cursor ? { data: [model(astra)], nextCursor: null }
+      : { data: [{...model(luna), hidden: true}, model("unreviewed")], nextCursor: "next" },
+  });
+  assert.deepEqual((await discover(host)).models.map(m => m.key), ["openai-codex/" + astra]);
+  for (const page of [{ data: [model(luna), model(luna)], nextCursor: null }, { data: [], nextCursor: "same" }]) {
+    await assert.rejects(discover(fakeServer({"model/list":page})));
+  }
+});
+
+test("Codex detects account, policy, sandbox and model changes before submission", async () => {
+  for (const change of [
+    h => h.results["account/read"].userId = "different",
+    h => h.results["model/list"].data.pop(),
+    h => h.results["config/read"].config.web_search = "disabled",
+    h => h.results["account/rateLimits/read"].ordinaryUsageAllowed = false,
+    (_, t) => t.model = "different",
+    (_, t) => t.sandbox.type = "readOnly",
+    (_, t) => t.serviceTier = "priority",
+  ]) {
+    const h = fakeServer();
+    const open = h.results["thread/start"];
+    h.results["thread/start"] = p => { const t = open(p); change(h,t); return t; };
+    await assert.rejects(run(h, ["included", news, "1", "send"]));
+    assert.equal(h.turns().length, 0);
+  }
+});
+
+test("Codex failures, disconnect and reroutes never replay a submission", async () => {
+  for (const state of ["rejected","failed","disconnected","rerouted"]) {
+    const h = fakeServer({
+      "turn/start": () => {
+        if (state === "rejected") throw new Error("secret provider error");
+        if (state === "disconnected") h.onDisconnect();
+        if (state === "rerouted") h.notify("model/rerouted", {turnId:"t"});
+        return { turn: { id:"t", status:state === "failed" ? "failed" : "inProgress" } };
+      },
+    });
+    await assert.rejects(run(h), /Nothing was replayed/);
+    assert.equal(h.turns().length, 1);
+    assert.equal(h.calls.some(c => c.method === "turn/interrupt"), state === "rerouted");
+  }
+});
+
+test("live selection refuses redirected input even if a script includes confirmation", () => {
+  for (const host of ["codex", "claude"]) {
+    const result = spawnSync(process.execPath, ["dist/cli.js",host], { input: "included\nsecret\n1\nsend\n", encoding:"utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /interactive terminal/);
+    assert.doesNotMatch(result.stdout + result.stderr, /secret/);
+  }
+});
+
+test("Claude handoff requires first-party subscription status and detects identity changes", () => {
+  const login = {loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty",subscriptionType:"pro",email:"fake@example.test"};
+  for (const diff of [{loggedIn:false},{authMethod:"apiKey"},{apiProvider:"bedrock"},{subscriptionType:"free"}]) {
+    assert.throws(() => claudeSession({...login,...diff}));
+  }
+  assert.notEqual(claudeSession(login),claudeSession({...login,orgId:"other"}));
+  assert.ok(!claudeSession(login).includes(login.email));
+});
+
+function piSession() {
+  const sent = [], switches = [], messages = [];
+  const models = [luna,astra].map(id => ({
+    id, provider:"openai-codex", api:"openai-codex-responses", baseUrl:"https://chatgpt.com/backend-api",
+    input:["text"], contextWindow:64000,
+  }));
+  const ctx = {
+    hasUI:true, model:models[1], scopedModels:[],
+    isIdle:()=>true, hasPendingMessages:()=>false, getContextUsage:()=>({tokens:3}),
+    sessionManager:{getSessionId:()=>"current",getLeafId:()=>"leaf",getBranch:()=>[]},
+    modelRegistry:{
+      getAvailable:()=>models, getProviderAuthStatus:()=>({configured:true,source:"stored"}),
+      getProvider:()=>({auth:{oauth:{isSubscription:true}}}), isUsingOAuth:()=>true, refresh:async()=>({aborted:false, errors:new Map()}),
+    },
+    ui:{
+      input:async()=>"included", notify:m=>messages.push(m),
+      select:async(_,options)=>options.find(o=>o.includes("(recommended)") || o==="Switch and send once"),
+    },
+  };
+  let handler;
+  const pi = {
+    getActiveTools:()=>["write","web_search"],
+    registerCommand(name, command) { assert.equal(name,"smart"); handler=command.handler; },
+    async setModel(m) { switches.push(m.id); ctx.model=m; return true; },
+    sendUserMessage(text,options) { sent.push({text,options}); },
+  };
+  smart(pi);
+  return {pi,ctx,models,sent,switches,messages,run:(text=draft)=>handler(text,ctx)};
+}
+
+test("Pi uses the scoped registry, keeps an eligible active model and submits once", async () => {
+  const h=piSession();
+  h.ctx.scopedModels=[{model:h.models[1]}];
+  await h.run();
+  assert.deepEqual(h.switches,[]);
+  assert.deepEqual(h.sent,[{text:draft,options:{expandPromptTemplates:false}}]);
+});
+
+test("Pi selection only, cancellation and review-required prompts cannot submit", async () => {
+  for (const mode of ["Cancel","Select model only","Switch and send once"]) {
+    const h=piSession();
+    h.ctx.ui.select=async(_,options)=>options.find(o=>o.includes("(recommended)")) ?? mode;
+    await h.run(mode==="Switch and send once" ? "Send the email" : draft);
+    assert.equal(h.sent.length,0);
+    assert.equal(h.switches.length,mode==="Select model only" ? 1 : 0);
+  }
+});
+
+test("Pi blocks non-subscription routes, unknown context, stale choices and unavailable sessions", async () => {
+  for (const change of [
+    h=>h.ctx.hasUI=false,
+    h=>h.ctx.isIdle=()=>false,
+    h=>h.ctx.hasPendingMessages=()=>true,
+    h=>h.ctx.getContextUsage=()=>({tokens:null}),
+    h=>h.ctx.getContextUsage=()=>({tokens:60000}),
+    h=>h.ctx.modelRegistry.isUsingOAuth=()=>false,
+    h=>h.ctx.modelRegistry.getProviderAuthStatus=()=>({configured:true,source:"runtime"}),
+    h=>h.ctx.modelRegistry.getProvider=()=>({auth:{oauth:{isSubscription:false}}}),
+    h=>h.models.forEach(m=>m.baseUrl="https://proxy.example"),
+    h=>h.ctx.modelRegistry.refresh=async()=>({aborted:true,errors:new Map()}),
+    h=>h.ctx.modelRegistry.refresh=async()=>({aborted:false,errors:new Map([["openai-codex",new Error()]])}),
+    h=>h.ctx.modelRegistry.refresh=async()=>{h.models.pop();return {aborted:false,errors:new Map()};},
+    h=>h.ctx.modelRegistry.refresh=async()=>{h.ctx.sessionManager.getLeafId=()=>"other";return {aborted:false,errors:new Map()};},
+    h=>h.ctx.modelRegistry.refresh=async()=>{h.ctx.sessionManager.getSessionId=()=>"other";return {aborted:false,errors:new Map()};},
+    h=>h.pi.setModel=async m=>{h.ctx.model=m;h.ctx.sessionManager.getBranch=()=>[{type:"message",id:"new"}];return true;},
+    h=>h.ctx.ui.input=async()=>undefined,
+    h=>h.pi.setModel=async()=>false,
+    h=>h.pi.setModel=async()=>{throw new Error("secret");},
+  ]) {
+    const h=piSession();
+    change(h);
+    await h.run();
+    assert.equal(h.sent.length,0);
+    assert.ok(!h.messages.join("").includes("secret"));
+  }
+});
+
+test("Pi ignores overlapping invocations and preserves exactly one selected task", async () => {
+  const h=piSession();
+  await Promise.all([h.run(),h.run("Write another email")]);
+  assert.deepEqual(h.switches,[luna]);
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].text,draft);
+});
+
+test("Codex timeout interrupts the matching turn without replaying it", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const host = fakeServer({
+    "turn/start": () => {
+      t.mock.timers.tick(300_000);
+      return { turn: { id: "slow", status: "inProgress" } };
+    },
+  });
+  await assert.rejects(run(host), /Nothing was replayed/);
+  assert.equal(host.turns().length, 1);
+  assert.deepEqual(host.calls.at(-1), {method:"turn/interrupt", params:{threadId:"thread",turnId:"slow"}});
+});
+
+test("text-only clients do not submit image tasks even if the model supports vision", async () => {
+  const task = "Transcribe this screenshot";
+  const host = fakeServer();
+  host.results["model/list"].data[0].inputModalities.push("image");
+  const log = await run(host, ["included", task]);
+  assert.match(log, /Attach the image/);
+  assert.equal(host.turns().length, 0);
+  const pi = piSession();
+  pi.models[0].input.push("image");
+  await pi.run(task);
+  assert.equal(pi.sent.length, 0);
+});
+
+const sol = "gpt-6.1-sol";
+function qualityHost() {
+  return fakeServer({
+    "model/list": {data:[luna,sol,astra].map(model), nextCursor:null},
+    "thread/start": ({model}) => ({thread:{id:"thread"}, model, modelProvider:"openai", sandbox:{type:"readOnly"}}),
+  });
+}
+
+test("quality trials rotate nine turns, score final messages once and retain only metrics", async () => {
+  const host = qualityHost();
+  const report = {rows:[]};
+  const usage = {inputTokens:11,cachedInputTokens:5,outputTokens:4,totalTokens:15};
+  host.results["turn/start"] = ({model,input}) => {
+    const text = input[0].text;
+    const answer = text.startsWith("Write") ? "Welcome to sunny Oslo today, Mira!" :
+      text.startsWith("Compare") ? "[3,4,7,11]" : '["B","C","E"]';
+    host.notify("thread/tokenUsage/updated",{turnId:"turn",tokenUsage:{total:usage}});
+    host.notify("thread/tokenUsage/updated",{turnId:"other",tokenUsage:{total:{}}});
+    host.notify("item/completed",{turnId:"turn",item:{type:"agentMessage",phase:"commentary",text:"working"}});
+    host.notify("item/completed",{turnId:"turn",item:{type:"agentMessage",text:model===luna && text.startsWith("Diagnose") ? "wrong" : answer}});
+    host.notify("turn/completed",{turn:{id:"turn",status:"completed"}});
+    return {turn:{id:"turn",status:"inProgress"}};
+  };
+  await runQuality(host, report);
+  assert.deepEqual(report.rows.map(r => r.model),[luna,sol,astra, sol,astra,luna, astra,luna,sol]);
+  assert.ok(host.turns().every(t => t.params.effort==="medium"));
+  assert.ok(host.calls.filter(c => c.method==="thread/start").every(c =>
+    c.params.ephemeral && c.params.sandbox==="read-only" && c.params.config.web_search==="disabled"));
+  assert.equal(report.comparison.smart.successes,3);
+  assert.equal(report.comparison.smart.premium,1);
+  assert.equal(report.comparison.lightest.successes,2);
+  assert.equal(report.comparison.strongest.premium,3);
+  assert.equal(report.comparison.smart.tokensPerSuccess,15);
+  assert.doesNotMatch(JSON.stringify(report),/Mira|working|wrong|workspace|person/);
+});
+
+test("no quality turn on partial access, unexpected sandbox or stale session", async () => {
+  const writable = qualityHost();
+  writable.results["thread/start"] = fakeServer().results["thread/start"];
+  for (const host of [fakeServer(),writable]) {
+    await assert.rejects(runQuality(host,{rows:[]}));
+    assert.equal(host.turns().length,0);
+  }
+  const changed = qualityHost();
+  let n=0;
+  changed.results["account/read"] = () => ({userId:String(++n),account:{type:"chatgpt",planType:"pro"}});
+  await assert.rejects(runQuality(changed,{rows:[]}),/changed/);
+  assert.equal(changed.turns().length,0);
+});
+
+test("reroutes and tool attempts abort the quality run without replay or comparison", async () => {
+  for (const event of ["model/rerouted","item/started","item/completed"]) {
+    const host = qualityHost();
+    const report = {rows:[]};
+    const original = host.results["turn/start"];
+    host.results["turn/start"] = () => {
+      host.notify(event,{turnId:"turn",item:{type:"commandExecution"}});
+      return original();
+    };
+    await assert.rejects(runQuality(host,report),/Nothing was replayed/);
+    assert.equal(host.turns().length,1);
+    assert.equal(report.rows[0].status,"unconfirmed");
+    assert.equal(report.comparison,undefined);
+    assert.equal(host.calls.filter(c => c.method==="turn/interrupt").length,1);
+  }
+});

@@ -1,0 +1,43 @@
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
+import { check, message } from "./live.js";
+import { CodexServer } from "./rpc.js";
+import { runCodex } from "./codex.js";
+import { runClaude } from "./claude.js";
+
+export async function terminal(host: "codex" | "claude", flags: string[]) {
+  let server: CodexServer | undefined;
+  const controller = new AbortController();
+  const stop = () => {
+    controller.abort();
+    server?.close();
+  };
+  const inspectOnly = flags.includes("--check");
+  const rl = !inspectOnly && stdin.isTTY && stdout.isTTY ? createInterface({ input: stdin, output: stdout }) : undefined;
+  rl?.once("SIGINT", stop);
+  rl?.once("close", stop);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  const ask = async (title: string) => {
+    check(rl && !controller.signal.aborted, "A terminal is required for live selection.");
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
+    return rl.question(title + "\n> ", { signal });
+  };
+  try {
+    check(flags.every(f => f === "--check" || (host === "codex" && f === "--search")), "Unsupported live option.");
+    check(rl || inspectOnly, "Live selection requires an interactive terminal. Use --check for discovery only.");
+    if (host === "claude") return await runClaude(ask, console.log, inspectOnly);
+    server = new CodexServer(flags.includes("--search"));
+    await server.initialize();
+    await runCodex(server, ask, console.log, inspectOnly);
+  } catch (error) {
+    console.error(controller.signal.aborted || (error instanceof Error && error.name === "AbortError")
+      ? "Cancelled or timed out. No automatic retry." : message(error));
+    process.exitCode = 1;
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    rl?.close();
+    server?.close();
+  }
+}

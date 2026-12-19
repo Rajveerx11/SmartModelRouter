@@ -1,0 +1,91 @@
+# Smart Model Router
+
+Smart mode recommends a model locally and waits for your choice. The pilot connects to Pi and Codex. Claude Code has a manual handoff. [Phase 3](benchmark/README.md) measures routing decisions, user choices and answer quality separately.
+
+## Evaluation results
+
+![Terminal screenshot showing 52 passing tests, offline routing checks in GPT and Claude catalogs, and the nine recorded Codex outcomes](docs/evaluation.png)
+
+**Reproduce the checks** with Node.js 22.13+.
+
+```sh
+npm ci
+npm run --silent verify
+```
+
+The command runs the tests and both routing suites locally. The lower table displays [recorded results](results/practical-summary.json) from nine Codex calls on 19 December 2026. Verification consumes no model quota.
+
+| Check | Result | What it measures |
+| --- | --- | --- |
+| [Development](results/routing.md) | 60/60 | Expected tier, clarification or abstention and risk label |
+| [Workplace](results/work.md) | 32/32 | Routing, review flags and required tools across four job categories |
+| [Read-only restrictions](results/issues-rules-8.json) | 500/500 edits blocked | Recognition of edit instructions paired with public SWE-bench issues |
+| [Live answer checks](benchmark/practical.mjs) | 3/3 Smart picks passed | Campaign profitability, inventory replay and constrained staffing |
+
+Both simulated catalogs use the same 92 project-defined cases. These are regression checks. No SWE-bench issues were solved. Each live model got one attempt per task. Sol also passed all three, so the trial leaves open when Astra is worth using.
+
+See the [evaluation guide](benchmark/README.md) for baselines, failure cases and opt-in live commands. Try `npm run benchmark:choices -- gpt` or `npm run benchmark:choices -- claude` to compare your choices before and after seeing recommendations.
+
+## Start here
+
+Use Node.js 22.13+ and the host's own sign-in. Run `npm ci` once in the project. Pick one command.
+
+| Command | What it does |
+| --- | --- |
+| `npm run pi` | Start Pi with the project extension. Enter `/smart Draft a friendly meeting reminder` inside Pi. |
+| `npm run codex` | Open the interactive picker for one new Codex task. |
+| `npm run codex -- --search` | Enable live web search for this Codex run, subject to host policy. |
+| `npm run claude` | Check Claude Code sign-in, then suggest a native `/model` command. |
+| `npm run codex -- --check` or `npm run claude -- --check` | Check account metadata without sending a model prompt. |
+
+**First run.** Pi and Codex show the models that match the pilot profiles. Type `included` only if every listed ID is included in your plan without extra charges. Otherwise enter just the included IDs separated by spaces. Press Enter to cancel if unsure. The list alone cannot prove per-model pricing or access. This confirmation lasts for one request.
+
+**Try a safe selection.** In Pi choose **Select model only**. In Codex press Enter at the final prompt. Both let you inspect the flow without sending the task. Choosing **Switch and send once** in Pi or typing `send` at the final Codex prompt uses your account and can run tools. The router stores no log of your prompt or choice. The host's own history, hooks and provider settings still apply.
+
+## What each integration supports
+
+- **Pi** uses the active session, including its existing conversation. A change stays in the session and may be restored on resume. It leaves global defaults alone. `/smart` starts a new routing decision each time. Use the ordinary Pi prompt for subsequent work on the selected model. The adapter checks stored subscription OAuth, the first-party Codex endpoint, Pi's scope, context use and active tools. It recognizes `web_search` and `write` by name. The subscription status does not expose remaining quota or account identity. If you change accounts, start a fresh session.
+- **Codex** uses a private app-server process and an ephemeral thread. It checks ChatGPT sign-in, included usage, visible models, local policy and available tools. It rechecks before sending. The picker does not intercept an existing Codex session. The pilot accepts read-only or workspace-write threads, declines new approval requests and never increases file permissions. File creation requires an existing workspace-write setting. A missing or cached search setting does not count as live search. The picker closes after one task.
+- **Claude Code** checks first-party sign-in. Enter the aliases shown as included in your own `/model` picker and the tools available to those aliases. The advisor prints the suggested command. Apply it and submit the task yourself inside Claude Code. Account sign-in alone cannot prove availability of individual aliases. No Claude token or model prompt passes through the router to a provider.
+
+The Pi and Codex pilot has provisional profiles for GPT-6 Luna, GPT-6.1 Sol, GPT-6.2 Sol and GPT-6.3 Astra. Additional IDs remain excluded until reviewed. For Codex and Claude, the pilot caps estimated context at 64k tokens and reserves 16k for instructions and output. Pi uses the host-reported context. Only text is entered through these pickers. Use the native host for attachments.
+
+**Failure behavior.** Invalid selections, expired prompts, unavailable tools and stale choices stop the request. Review-flagged tasks require the native host for execution. Risk detection uses English rules and can miss real risks. Always review permissions and the task. A failed or interrupted turn may already have done work. Check the workspace before starting again. The router never retries a sent task automatically. The host may perform its own retries.
+
+**Verification.** Live checks with Pi 1.10.0 and Codex CLI 0.178.0 reached GPT-6 Luna. Codex with `--search` reported a completed web search on GPT-6.1 Sol. The same search requirement blocked submission when live search was unavailable. The Claude Code 2.1.346 advisor returned a Sonnet handoff and a separate native Sonnet request succeeded. These checks cover routing and submission only. One Pi response exceeded the requested word count. The automated suite simulates submission, errors and approval handling. See [adapter tests](test/live.test.js), [stdio tests](test/transport.test.js) and [pilot scenarios](SCENARIOS.md).
+
+## Offline demo
+
+```sh
+npm run demo -- claude
+```
+
+Enter a task, then preview a choice by number or press Enter to cancel. If the demo asks for more detail, reply in the same session. Try `npm run demo -- gpt` with the same task.
+
+| Example | Claude demo | GPT demo |
+| --- | --- | --- |
+| Draft an email to reschedule a meeting | Haiku | GPT-6 Luna |
+| Gather information about competing brands for marketing ideas | Sonnet | GPT-6.1 Sol |
+| Gather trending AI news and create an HTML file | Sonnet | GPT-6.1 Sol |
+| Implement a login feature | Sonnet | GPT-6.1 Sol |
+| Investigate a deadlock under load | Opus | GPT-6.3 Astra |
+
+The [Claude](examples/claude.json) and [GPT](examples/gpt.json) catalogs simulate access, capabilities and context limits. The tiers are provisional. The offline demos never query an account or measure performance. [Claude Code's model settings](https://code.claude.com/docs/en/model-config) explain aliases and when Fable needs usage credits. This demo marks Fable as requiring credits, so it is excluded. To simulate included Fable access, change its billing field to `included` and try “Plan a multi-day investigation across multiple repositories.”
+
+## Call the engine from another tool
+
+```sh
+npm test
+node dist/cli.js recommend < examples/claude.json
+```
+
+The CLI accepts one JSON object on stdin (up to 1 MiB) and prints one JSON result. Invalid input exits with status 1 and a generic error. TypeScript callers can use `recommend(request)` from [the router](src/router.ts). See [the schema](src/contract.ts) for valid fields.
+
+- The calling app supplies a trusted, session-specific catalog. Each candidate must be allowed, accessible, covered by an included subscription and from an allowed provider. Mark uncertain billing or access as `unknown`. Never include tokens or keys.
+- Supply `task.contextTokens` as total required space including history, tools and reserved output. The interactive demos assume 4,096 tokens. Mark required images and tools explicitly. Sensitive tasks require an additional provider allowlist.
+- The advisor can infer web search for current news, pricing and competitor lookups, as well as file writes for common exports and repository edits. Set `task.webSearch` or `task.fileWrite` to require these explicitly. A candidate must have `tools: true` and each required capability set to true for that session. Missing capabilities are treated as unavailable. Both sample catalogs simulate these tools. The demo never runs them or stores your selection.
+- The advisor looks for English keywords, applies any host-supplied minimum level and risk, and chooses the lightest sufficient tier. It prefers the current model within a tie. A review flag is advisory. The host must still enforce all permissions.
+- Pass a recommendation's `state` as `task.previous` for a related follow-up. Omit it for a new task. For tool continuations, keep the user's selection in the host.
+- A host should correlate the request ID, show the choice and recheck eligibility before submission.
+
+The [tests](test/router.test.js) check offline routing rules. Keyword matches can miss nuance and negation. The offline results alone cannot establish answer quality or subscription savings. See the [plan](PLAN.md) and [pilot scenarios](SCENARIOS.md).

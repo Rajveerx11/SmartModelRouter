@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+*.log
+.DS_Store
+.smr/
+.agentloop/
+
+# Keep session data and generated row-level reports local.
+results/*
+!results/*.md
+!results/issues-rules-*.json
+!results/practical-summary.json

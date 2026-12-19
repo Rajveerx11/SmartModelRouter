@@ -1,0 +1,34 @@
+{
+  "name": "smart-model-router",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "smr": "./dist/cli.js"
+  },
+  "exports": "./dist/router.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.js",
+    "demo": "npm run --silent build && node dist/cli.js demo",
+    "codex": "npm run --silent build && node dist/cli.js codex",
+    "claude": "npm run --silent build && node dist/cli.js claude",
+    "pi": "npm run --silent build && pi -e ./dist/pi.js",
+    "benchmark": "npm run --silent build && node benchmark/offline.mjs",
+    "benchmark:live": "npm run --silent build && node benchmark/live.mjs",
+    "benchmark:choices": "npm run --silent build && node benchmark/choices.mjs",
+    "benchmark:work": "npm run --silent build && node benchmark/offline.mjs --work",
+    "benchmark:issues": "npm run --silent build && node benchmark/issues.mjs",
+    "verify": "npm run --silent build && node benchmark/verify.mjs"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  }
+}

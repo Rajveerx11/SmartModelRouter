@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "requestId": "demo-claude",
+  "harness": "claude-code",
+  "active": "anthropic/opus",
+  "allowedProviders": [
+    "anthropic"
+  ],
+  "models": [
+    {
+      "key": "anthropic/haiku",
+      "level": "routine",
+      "connection": "subscription",
+      "billing": "included",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 32000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    },
+    {
+      "key": "anthropic/sonnet",
+      "level": "standard",
+      "connection": "subscription",
+      "billing": "included",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 64000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    },
+    {
+      "key": "anthropic/opus",
+      "level": "complex",
+      "connection": "subscription",
+      "billing": "included",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 128000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    },
+    {
+      "key": "anthropic/fable",
+      "level": "extended",
+      "connection": "subscription",
+      "billing": "credits",
+      "access": "available",
+      "allowed": true,
+      "contextTokens": 256000,
+      "tools": true,
+      "webSearch": true,
+      "fileWrite": true,
+      "image": true
+    }
+  ],
+  "task": {
+    "text": "Draft an email asking to move our meeting to Friday.",
+    "contextTokens": 4096
+  }
+}

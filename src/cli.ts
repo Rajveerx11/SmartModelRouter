@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
+import { recommend, type Request } from "./router.js";
+
+async function readInput() {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stdin) {
+    size += chunk.length;
+    if (size > 1_048_576) throw new Error("Input too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function demo(catalog: "claude" | "gpt") {
+  const fixture: Request = JSON.parse(readFileSync(
+    new URL(`../examples/${catalog}.json`, import.meta.url), "utf8",
+  ));
+  console.log(`Smart Model Router · ${fixture.harness} · simulated access and capabilities`);
+  console.log("Preview only. No prompt will be sent.");
+  const rl = stdin.isTTY ? createInterface({ input: stdin, output: stdout }) : undefined;
+  try {
+    const text = (rl ? await rl.question("What do you want to do? ") : await readInput()).trim();
+    if (!text) return;
+    fixture.task.text = text;
+    let result = recommend(fixture);
+    while (rl && result.decision === "clarify") {
+      const detail = (await rl.question(`${result.reason} (Enter to cancel) `)).trim();
+      if (!detail) return;
+      fixture.task.text += "\n" + detail;
+      result = recommend(fixture);
+    }
+    if (result.decision === "recommend") console.log("\nSuggested model:", result.model);
+    console.log(result.reason);
+    if (result.decision === "recommend") {
+      console.log(`Task level: ${result.state.level} · Risk: ${result.state.risk}`);
+    }
+    if (result.reviewRequired) console.log("Review required. Model choice does not approve any action.");
+    if (result.decision !== "recommend") return;
+    const choices = [result.model, ...result.alternatives];
+    choices.forEach((key, i) => {
+      const labels = [i === 0 && "recommended", key === fixture.active && "current"].filter(Boolean);
+      console.log(`  ${i + 1}. ${key}${labels.length ? " (" + labels.join(", ") + ")" : ""}`);
+    });
+    if (rl) {
+      while (true) {
+        const answer = (await rl.question("Preview a choice by number, or press Enter to cancel: ")).trim();
+        if (!answer) {
+          console.log("Cancelled.");
+          return;
+        }
+        const key = choices.find((_, i) => String(i + 1) === answer);
+        if (!key) {
+          console.log("Choose a number from the list.");
+          continue;
+        }
+        const choice = key === result.model ? "accepted the recommendation"
+          : key === fixture.active ? "kept the current model" : "chose an alternative";
+        console.log(`Preview only. You ${choice} (${key}). No settings changed.`);
+        return;
+      }
+    }
+  } finally {
+    rl?.close();
+  }
+}
+
+const [command, catalog = "claude"] = process.argv.slice(2);
+if (command === "codex" || command === "claude") {
+  const { terminal } = await import("./terminal.js");
+  await terminal(command, process.argv.slice(3));
+} else if (command === "recommend") {
+  try {
+    console.log(JSON.stringify(recommend(JSON.parse(await readInput()))));
+  } catch {
+    console.log(JSON.stringify({ error: "INVALID_REQUEST", message: "Expected a valid v1 request up to 1 MiB." }));
+    process.exitCode = 1;
+  }
+} else if (command === "demo" && (catalog === "gpt" || catalog === "claude")) {
+  try {
+    await demo(catalog);
+  } catch {
+    console.error("Unable to preview. Check the task length and sample catalog.");
+    process.exitCode = 1;
+  }
+} else {
+  console.error("Usage: smr recommend < request.json  |  smr demo [claude|gpt]  |  smr codex [--check] [--search]  |  smr claude [--check]");
+  process.exitCode = 2;
+}

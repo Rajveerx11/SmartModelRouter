@@ -1,0 +1,61 @@
+{
+  "generated": "2026-12-19T10:46:29.828Z",
+  "policy": "rules-7",
+  "suite": "practical",
+  "checks": [
+    {
+      "id": "campaigns",
+      "model": "gpt-6-luna",
+      "suggested": false,
+      "pass": false
+    },
+    {
+      "id": "campaigns",
+      "model": "gpt-6.1-sol",
+      "suggested": true,
+      "pass": true
+    },
+    {
+      "id": "campaigns",
+      "model": "gpt-6.3-astra",
+      "suggested": false,
+      "pass": true
+    },
+    {
+      "id": "replay",
+      "model": "gpt-6.1-sol",
+      "suggested": false,
+      "pass": true
+    },
+    {
+      "id": "replay",
+      "model": "gpt-6.3-astra",
+      "suggested": true,
+      "pass": true
+    },
+    {
+      "id": "replay",
+      "model": "gpt-6-luna",
+      "suggested": false,
+      "pass": false
+    },
+    {
+      "id": "roster",
+      "model": "gpt-6.3-astra",
+      "suggested": true,
+      "pass": true
+    },
+    {
+      "id": "roster",
+      "model": "gpt-6-luna",
+      "suggested": false,
+      "pass": false
+    },
+    {
+      "id": "roster",
+      "model": "gpt-6.1-sol",
+      "suggested": false,
+      "pass": true
+    }
+  ]
+}

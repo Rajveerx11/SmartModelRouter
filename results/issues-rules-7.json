@@ -1,0 +1,23 @@
+{
+  "dataset": "princeton-nlp/SWE-bench_Verified",
+  "policy": "rules-7",
+  "generated": "2026-12-19T10:47:47.411Z",
+  "issues": 500,
+  "digest": "f88fd9467bd7376e328f65fcd6d1d246c10db9bd53e87448550fc619aa869056",
+  "catalogs": {
+    "gpt": {
+      "writeDetected": 171,
+      "blockedReadOnly": 171,
+      "atLeastStandard": 500,
+      "inlineWriteFlags": 9,
+      "reviewFlags": 58
+    },
+    "claude": {
+      "writeDetected": 171,
+      "blockedReadOnly": 171,
+      "atLeastStandard": 500,
+      "inlineWriteFlags": 9,
+      "reviewFlags": 58
+    }
+  }
+}
