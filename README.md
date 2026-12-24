@@ -117,6 +117,8 @@ Team mode disables personal learning. The policy pickers apply restrictions with
 | [Managed policy](docs/managed.md) | A service checks membership and project access. The picker analyzes the task locally. | `npm run demo:managed` |
 | [Managed execution](docs/execution.md) | The worker receives the full task at preview time. Execution requires a project grant and a single-use confirmation. | `npm run demo:execution` |
 
+Managed modes can [stage a policy](docs/managed.md#stage-and-roll-back-a-policy) for selected teams and roll it back.
+
 Managed execution is a pilot for non-sensitive text with tools disabled. [Claude Code](docs/provider.md#live-pilot) completed live checks. [Pi](docs/pi-provider.md#offline-verification) was tested with a simulated provider. [Codex](docs/codex-provider.md#model-attribution) withheld live answers because the provider did not supply enough information to verify the model.
 
 **An unconfirmed request may already have used quota.** Check the host before trying again. The router never automatically resubmits a task.

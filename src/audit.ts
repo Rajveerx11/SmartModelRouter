@@ -1,5 +1,6 @@
-import { closeSync, lstatSync, openSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { privateFile } from "./files.js";
 import type { TeamScope } from "./team.js";
 
 export type AuditEvent = TeamScope & {
@@ -42,8 +43,7 @@ export function openExecutionAudit(path: string, organization: string, days: num
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  const file = lstatSync(path);
-  if (!file.isFile() || file.nlink !== 1 || file.mode & 0o077) throw new Error("Expected private audit file");
+  privateFile(path);
   const db = new DatabaseSync(path);
   try {
     db.exec(`

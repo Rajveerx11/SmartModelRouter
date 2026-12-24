@@ -7,15 +7,18 @@ import { TLSSocket } from "node:tls";
 import { z } from "zod";
 import { identifier } from "./contract.js";
 import { check, HostError } from "./live.js";
+import { releasedPolicy } from "./rollout.js";
 import { resolveTeam } from "./team.js";
 
 const limit = 1_048_576;
 const file = z.string().trim().min(1);
 const certificates = { caFile: file, certFile: file, keyFile: file };
 const service = z.strictObject({
-  ...certificates, policyFile: file, membersFile: file,
+  ...certificates, membersFile: file,
+  // Read one policy file, or the staged releases written by `smr rollout`.
+  policyFile: file.optional(), policyStore: file.optional(),
   host: z.string().min(1).default("127.0.0.1"), port: z.int().min(0).max(65535).default(8443),
-});
+}).refine(s => (s.policyFile === undefined) !== (s.policyStore === undefined));
 const client = z.strictObject({
   ...certificates, endpoint: z.string().url(), organization: identifier, project: identifier,
 });
@@ -59,7 +62,9 @@ export function managedServer(path: string) {
     const member = roster.members.find(m => m.fingerprint256 === fingerprint);
     if (organization !== roster.organization || !member?.projects.includes(project)) throw new Error();
     const scope = { organization, team: member.team, project };
-    const { document } = resolveTeam(readJson(resolve(base, config.policyFile)), scope);
+    const policy = config.policyStore === undefined ? readJson(resolve(base, config.policyFile!))
+      : releasedPolicy(resolve(base, config.policyStore), member.team);
+    const { document } = resolveTeam(policy, scope);
     return { document, scope, sensitive: member.sensitive, canExecute: member.executionProjects.includes(project) };
   }
   return { tls, host: config.host, port: config.port, grant };

@@ -51,6 +51,7 @@
     "demo:execution": "npm run --silent build && node dist/cli.js demo execution",
     "demo:managed": "npm run --silent build && node benchmark/managed.mjs",
     "policy:serve": "npm run --silent build && node dist/cli.js policy-serve",
+    "rollout": "npm run --silent build && node dist/cli.js rollout",
     "demo:outcomes": "npm run --silent build && node dist/cli.js demo outcomes"
   },
   "dependencies": {

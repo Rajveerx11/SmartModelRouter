@@ -20,6 +20,9 @@ feedback.sqlite*
 # Local execution service audit and SQLite sidecars
 audit.sqlite*
 
+# Local policy releases and SQLite sidecars
+policy.sqlite*
+
 # Local provider logins, worker configuration and private TLS material
 auth.json
 accounts.json

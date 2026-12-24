@@ -12,6 +12,8 @@ With Node.js 22.13+ and the OpenSSL 3+ command line available, run `npm ci` and 
 | Marketing drafts a press announcement | Review required |
 | Marketing investigates a deadlock | No permitted model meets the requirements |
 | Engineering investigates the same deadlock | Astra or Opus |
+| Admin stages a stricter policy for marketing | Marketing needs review. Engineering is unchanged. |
+| Admin rolls that policy back | Both teams use the original policy |
 | Admin removes access while the picker is open | Confirmation fails |
 
 ## Configure a service
@@ -49,7 +51,42 @@ Start with the [sample organization policy](../examples/team-policy.json). Obtai
 
 The directory rejects duplicate fingerprints. A grant must match both the requested project and the policy's team membership. A member with `"sensitive": true` has every task marked sensitive. The connected pickers currently have no approved sensitive providers, so they withhold those tasks.
 
-Run `npm run policy:serve -- /path/to/server.json` from the router root. The service reads the directory and policy for every request. Replace each file atomically and increment the policy revision on publication. Remove a member to revoke future checks. Restart the service to reload its TLS configuration. Each input file and policy response is limited to 1 MiB.
+Run `npm run policy:serve -- /path/to/server.json` from the router root. The service reads the directory and policy for every request. Replace each file atomically and increment the policy revision on publication, or use a [policy store](#stage-and-roll-back-a-policy) to release changes by team. Remove a member to revoke future checks. Restart the service to reload its TLS configuration. Each input file and policy response is limited to 1 MiB.
+
+## Stage and roll back a policy
+
+A policy file changes for everyone at once. To try a revision with a few teams first, keep releases in a policy store. In `server.json`, replace `policyFile` with `"policyStore": "policy.sqlite"` and restart the service. The service accepts one of the two settings, never both. The execution service and built-in workers read the same server file, so they can share one store.
+
+Build the router, then run these commands from its root. Use the path your server configuration points to.
+
+```sh
+npm run --silent rollout -- init policy.sqlite policy-1.json
+npm run --silent rollout -- stage policy.sqlite policy-2.json marketing
+npm run --silent rollout -- expand policy.sqlite 2 engineering
+npm run --silent rollout -- promote policy.sqlite 2
+npm run --silent rollout -- rollback policy.sqlite 2
+```
+
+After a global installation, use `smr rollout` with the same arguments.
+
+| Action | Effect |
+| --- | --- |
+| `init` | Create the store. The first policy applies to every team. |
+| `stage` | Give a new revision to the listed teams. Everyone else keeps the stable policy. Only one revision can be staged at a time. |
+| `expand` | Add teams to the staged revision. |
+| `promote` | Make the staged revision stable for every team. |
+| `rollback` | Withdraw the staged revision. If nothing is staged, restore the policy that the named stable revision replaced. |
+| `status` | Show the stable revision, staged teams and last 20 changes. |
+
+Each command prints the resulting status as JSON. A failed command prints an error code and changes nothing.
+
+- **Changes apply on the next check.** A pending choice stops if its team's policy changed. Other teams can finish theirs. A submitted task cannot be recalled.
+- **A rollback can loosen restrictions.** It restores the earlier policy in full, including anything the newer one had blocked. To keep an urgent restriction, publish a new revision instead.
+- **Revision numbers are never reused.** Each new revision must be higher than every stored one, including withdrawn revisions. `expand`, `promote` and `rollback` take the revision you reviewed and stop with `STALE_REVISION` if it is no longer the active one.
+- **The store must be private to one operating system user.** Run the service and rollout commands as that user. The service rejects links and files other users can access. The change history records times, actions, revisions and teams. It does not identify the operator.
+- **The service denies access if it cannot read the store.** If a rollout command was killed partway through, run `status` once. SQLite then restores the last complete state.
+
+Check a policy against sample tasks with the [policy simulator](team.md#try-the-example) before staging it. Stop rollout commands before copying the store for a backup.
 
 ## Connect a picker
 

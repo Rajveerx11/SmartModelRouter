@@ -157,6 +157,36 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
       if (address && typeof address !== "string") console.log("Policy service listening on port " + address.port);
     });
   } catch { fail(); }
+} else if (command === "rollout") {
+  const { RolloutError, ...rollout } = await import("./rollout.js");
+  const { TeamError } = await import("./team.js");
+  const { readJson } = await import("./managed.js");
+  const [action, store = "", value = "", ...teams] = process.argv.slice(3);
+  const policy = () => {
+    try { return readJson(value); }
+    catch { throw new TeamError("INVALID_POLICY"); }
+  };
+  const revision = Number(value);
+  try {
+    const single = !teams.length;
+    const result = !store ? undefined
+      : action === "status" && !value ? rollout.rolloutStatus(store)
+      : !value ? undefined
+      : action === "init" && single ? rollout.initRollout(store, policy())
+      : action === "stage" ? rollout.stagePolicy(store, policy(), teams)
+      : action === "expand" ? rollout.expandRollout(store, revision, teams)
+      : action === "promote" && single ? rollout.promoteRollout(store, revision)
+      : action === "rollback" && single ? rollout.rollbackPolicy(store, revision) : undefined;
+    if (result) console.log(JSON.stringify(result, null, 2));
+    else {
+      console.error("Usage: smr rollout init STORE POLICY | status STORE | stage STORE POLICY TEAM... | expand STORE REVISION TEAM... | promote STORE REVISION | rollback STORE REVISION");
+      process.exitCode = 2;
+    }
+  } catch (error) {
+    const known = error instanceof RolloutError || error instanceof TeamError;
+    console.error(JSON.stringify({ error: known ? error.code : "STORE_UNAVAILABLE" }));
+    process.exitCode = 1;
+  }
 } else if (command === "policy") {
   const { evaluateTeam, TeamError } = await import("./team.js");
   const [file, organization, team, project, ...extra] = process.argv.slice(3);
@@ -205,6 +235,6 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr pi-identity EXECUTABLE HOME | smr codex-identity EXECUTABLE HOME | smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG");
+  console.error("Usage: smr pi-identity EXECUTABLE HOME | smr codex-identity EXECUTABLE HOME | smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG  |  smr rollout ACTION STORE ...");
   process.exitCode = 2;
 }

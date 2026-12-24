@@ -9,7 +9,7 @@ import { createExecutionService } from "../dist/execution.js";
 import { createPolicyService } from "../dist/managed.js";
 import sample from "../examples/team-policy.json" with {type:"json"};
 
-export async function fixture(executionHost) {
+export async function fixture(executionHost,settings={}) {
   const root = mkdtempSync(join(tmpdir(),"smr-managed-"));
   const path = name => join(root,name);
   const save = (name, data) => writeFileSync(path(name),JSON.stringify(data),{mode:0o600});
@@ -42,7 +42,7 @@ export async function fixture(executionHost) {
     const roster = {organization:sample.organization,members};
     save("members.json",roster);
     save("policy.json",sample);
-    save("server.json",{...keys("server"),port:0,policyFile:"policy.json",membersFile:"members.json"});
+    save("server.json",{...keys("server"),port:0,policyFile:"policy.json",membersFile:"members.json",...settings});
     const service = executionHost ? createExecutionService(path("server.json"),executionHost)
       : createPolicyService(path("server.json"));
     server = service.server;

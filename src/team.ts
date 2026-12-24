@@ -37,20 +37,25 @@ export class TeamError extends Error {
   }
 }
 
+export function parsePolicy(document: unknown) {
+  const p = policy.safeParse(document);
+  if (!p.success) throw new TeamError("INVALID_POLICY");
+  return p.data;
+}
+
 // The host supplies scope separately. It must never be parsed from a task or
 // selected by a model. A project explicitly lists which teams can use it.
 export function resolveTeam(document: unknown, context: unknown) {
-  const p = policy.safeParse(document);
-  if (!p.success) throw new TeamError("INVALID_POLICY");
+  const p = parsePolicy(document);
   const s = scope.safeParse(context);
-  if (!s.success || s.data.organization !== p.data.organization) throw new TeamError("UNKNOWN_SCOPE");
-  const team = p.data.teams.find(t => t.id === s.data.team);
-  const project = p.data.projects.find(t => t.id === s.data.project);
+  if (!s.success || s.data.organization !== p.organization) throw new TeamError("UNKNOWN_SCOPE");
+  const team = p.teams.find(t => t.id === s.data.team);
+  const project = p.projects.find(t => t.id === s.data.project);
   if (!team || !project?.teams.includes(team.id)) throw new TeamError("UNKNOWN_SCOPE");
   const layers = [
-    ["organization", p.data.defaults], ["team", team.rules], ["project", project.rules],
+    ["organization", p.defaults], ["team", team.rules], ["project", project.rules],
   ] as const;
-  return { context: s.data, document: p.data, layers };
+  return { context: s.data, document: p, layers };
 }
 
 function validate(input: unknown, document: unknown, context: unknown) {

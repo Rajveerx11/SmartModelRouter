@@ -80,7 +80,7 @@ A confirmation consumes the matching ticket before the server refreshes the gran
 
 ## Operations and limits
 
-- Remove a project from `executionProjects` to pause access for that employee. Changes take effect on the next check. A submitted job cannot be recalled. The pilot cannot prove that a person clicked a confirmation button in a custom client.
+- Remove a project from `executionProjects` to pause access for that employee. Changes take effect on the next check. To change policy one team at a time, use a [policy store](managed.md#stage-and-roll-back-a-policy). A submitted job cannot be recalled. The pilot cannot prove that a person clicked a confirmation button in a custom client.
 - A ticket expires after two minutes. Task text lives in process memory while pending and during execution. Expired tickets are swept every ten seconds and before processing actions. Limits are eight pending tickets per employee and project, 256 total, 32 active requests and 1 MiB per message. Execution uses a two-minute request deadline.
 - By default, `service.audit()` returns a copy of the latest 1,000 decision events within 24 hours. Events contain a server-generated request ID, time, scope, policy revision, status and optional model. They exclude prompts, answers, certificate fingerprints, session IDs and tickets. Unrecognized requests without a valid grant or ticket have no decision trace.
 - Restarting clears pending choices. Custom adapters default to in-memory audit history. The built-in workers persist decision events in SQLite for the configured retention period and support administrator-managed credential rotation. Use a single instance for testing. The personal learning store stays separate.
