@@ -1,3 +1,4 @@
+import { version } from "./help.js";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
@@ -78,7 +79,7 @@ export class CodexServer implements Server {
 
   async initialize(experimentalApi = false) {
     const info = await this.call("initialize", {
-      clientInfo: { name: "smr", title: "Smart Model Router", version: "0.2.0" },
+      clientInfo: { name: "smr", title: "Smart Model Router", version: version() },
       ...(experimentalApi ? { capabilities: { experimentalApi: true, optOutNotificationMethods: ["rawResponseItem/completed"] } } : {}),
     });
     this.write({ method: "initialized" });

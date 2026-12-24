@@ -73,7 +73,7 @@ Each ticket can be used once within seven days. The router checks the harness an
 
 ## Connect JavaScript or TypeScript
 
-Install the same archive locally in the host project with `npm install /path/to/smart-model-router-0.2.0.tgz`. Implement these callbacks using the host's picker, submission API and independent checks.
+Install the same archive locally in the host project with `npm install /path/to/smart-model-router-0.3.0.tgz`. Implement these callbacks using the host's picker, submission API and independent checks.
 
 ```js
 import { openLearner } from "smart-model-router/learning";
@@ -133,18 +133,45 @@ Some short tasks are harder than they look. The router recognizes eleven traits 
 - If plain tasks also fail their checks, the checker may be unreliable, so single failures count for less.
 - A lesson can only move a suggestion up from the tier the rules chose. It never removes a review or offers an ineligible model.
 
-`smr lessons codex` lists each trait with its difficulty and failure count. Use your own harness ID in place of `codex`. The router learns only from traits in this fixed list. It does not invent new ones, rewrite its rules or retrain a model.
+`smr lessons codex` lists each trait with its difficulty and failure count. Use your own harness ID in place of `codex`.
+
+### Weaknesses nobody listed
+
+The router also looks for causes on its own.
+
+- **New words.** When tasks without a known trait keep failing, it compares the failures against a [fixed list of words](../src/signals.ts) about the form of the work, such as formats, operations and languages. A word becomes a lesson after at least three failures, once chance is an unlikely explanation. It needs at least ten results without that word to compare against.
+- **Pairs.** Each pair of traits has its own lesson. Two traits that are fine apart and fail together do not hold back tasks with just one of them.
+
+Matching words are stored with each result and can include the name of a language you translate into. Topics, names and all other words are never stored. The router cannot learn from a cause outside the traits and this list. It does not rewrite its review rules or retrain a model.
 
 ### Results from plain tasks
 
-Tasks with none of those traits compare models by task group.
+Tasks with no known trait or learned word compare models by task group.
 
 - Each model needs a history in the same harness and task group. The router uses the last ten verified tasks per model within 90 days. It separates email from summaries, and groups by difficulty, tools and context size.
 - After at least three results for the default, an alternative with three or more results, at least two-thirds passing and a 25 percentage point lead can move up. If the default passes at most one-third, an eligible alternative with no history or at least half passing can also be suggested.
 - With at least three successes each and no drop in pass rate, a 20% improvement can break a tie. The first differing comparable average wins priority in this order — retries, tokens, then tool calls. Missing data never counts as zero.
+- After eight results on other models, the default is suggested once more. This gives an unlucky or improved model another chance.
 
 For both kinds of task
 
 - Access and risk rules always apply. Manual rating adjustments take priority. Sensitive, review-required, image and unclassified tasks skip learning. Personal outcome learning is disabled in team mode. Choose either `--verify` or `--outcomes` separately from `--feedback` and `--learn`.
 
-The local SQLite store holds model IDs, task groups, trait names, tier steps, timestamps, outcomes and optional counters. It omits prompts and answers. Projects and accounts under the same OS user share history within a harness. Set a separate `XDG_STATE_HOME` for both commands to isolate a workspace. The default location is `~/.local/state/smart-model-router/feedback.sqlite`. Running `smr feedback reset --confirm` clears all local ratings, choices, outcomes and pending tickets in that store.
+The local SQLite store holds model IDs, task groups, trait names, listed words, tier steps, timestamps, outcomes and optional counters. It omits prompts and answers. Projects and accounts under the same OS user share history within a harness. Set a separate `XDG_STATE_HOME` for both commands to isolate a workspace. The default location is `~/.local/state/smart-model-router/feedback.sqlite`. Running `smr feedback reset --confirm` clears all local ratings, choices, outcomes and pending tickets in that store.
+
+## When something goes wrong
+
+Run `smr doctor` to check the mode, the history file and which CLIs are installed. It contacts no service.
+
+`route`, `outcome`, `outcomes`, `verify` and `lessons` report errors on stderr as JSON with exit code 1. The input is never repeated.
+
+| `code` | Meaning |
+| --- | --- |
+| `INVALID_INPUT` | The JSON does not match the expected format. |
+| `TICKET` | The ticket is unknown, used, expired or does not match the harness and model. |
+| `TEAM_MODE` | Personal learning is off in team mode. |
+| `HISTORY_DAMAGED` | Run `smr feedback reset --confirm`. The damaged file is kept beside the new one. |
+| `HISTORY_NEWER` | A newer version wrote the file. Update `smr`. |
+| `HISTORY_UNAVAILABLE` | The file is busy, unreadable or cannot be written. |
+
+History problems do not stop `smr route`. It answers from the rules with a null ticket and exit code 0. TypeScript hosts can import `HistoryError`, `TicketError` and `TeamModeError` from `smart-model-router/learning`.

@@ -31,16 +31,43 @@ const traits = {
   negation: ["Do not mention the price.", "Avoid the word nice.", "Leave it without a greeting."],
   casual: ["Quick one, thanks.", "This should be easy.", "Real quick."],
 };
+// Blind spots for a learner limited to its own list of single traits. One world
+// hides a weakness behind a word nobody listed. In the other, two traits are
+// harmless apart and hard together.
+const languages = ["French", "German", "Hindi"];
+const worlds = {
+  listed: { make: makeTask, needed },
+  unlisted: {
+    make(pick) {
+      const language = pick() < 0.4 ? languages[Math.floor(pick() * 3)] : undefined;
+      const text = language ? `Translate the {thing} caption into ${language} for {name}.` : "Rewrite this {thing} note for {name} as a {form}.";
+      return { text: fill(text.replace("{form}", ["table", "checklist", "summary"][Math.floor(pick() * 3)]), pick), trait: language };
+    },
+    needed: (language) => (language === "Hindi" ? sol : luna),
+  },
+  combined: {
+    make(pick) {
+      const chosen = ["letters", "sums"].filter(() => pick() < 0.55);
+      const text = ["Draft a short message to {name} about the {thing}.", ...chosen.map((t) => traits[t][Math.floor(pick() * 3)])].join(" ");
+      return { text: fill(text, pick), trait: chosen.length === 2 ? "both" : undefined };
+    },
+    needed: (trait) => (trait === "both" ? sol : luna),
+  },
+};
 const names = ["Ana", "Ben", "Chidi", "Dee", "Eva", "Farid"];
 const things = ["picnic", "bookshelf", "garden", "bus tour", "bake sale", "choir"];
 
 function makeTask(pick, family) {
   const trait = pick() < 0.5 ? undefined : Object.keys(traits)[Math.floor(pick() * 4)];
   const choose = (list) => list[Math.floor(pick() * list.length)];
-  const text = [choose(tasks[family]), trait && choose(traits[trait])].filter(Boolean).join(" ")
-    .replace("{name}", choose(names)).replace("{thing}", choose(things))
+  const text = [choose(tasks[family]), trait && choose(traits[trait])].filter(Boolean).join(" ");
+  return { text: fill(text, pick), trait };
+}
+
+function fill(text, pick) {
+  const choose = (list) => list[Math.floor(pick() * list.length)];
+  return text.replace("{name}", choose(names)).replace("{thing}", choose(things))
     .replace("{letter}", choose(["b", "m", "t"])).replace("{n}", String(20 + Math.floor(pick() * 60)));
-  return { text, trait };
 }
 
 // Hidden truth. Midway, the lightest model improves at sums.
@@ -50,13 +77,16 @@ function needed(trait, improved) {
   return luna;
 }
 const order = [luna, sol, astra];
-const phases = [
+const steady = [{ name: "First 150 tasks", n: 150 }, { name: "Next 250 tasks", n: 250 }];
+const changing = [
   { name: "Learning", family: "first", n: 80 },
   { name: "New task types", family: "later", n: 60 },
   { name: "Light model improves", family: "later", n: 400, improved: true },
 ];
 
-export function simulate(openLearner, policy, noise = 0.1, runs = seeds) {
+export function simulate(openLearner, policy, noise = 0.1, runs = seeds, world = "listed") {
+  const phases = world === "listed" ? changing : steady;
+  const { make, needed } = worlds[world];
   const totals = phases.map(() => ({ tasks: 0, right: 0, tricky: 0, trickyRight: 0, extra: 0, lateExtra: 0, late: 0 }));
   for (let seed = firstSeed; seed < firstSeed + runs; seed++) {
     const pick = random(seed);
@@ -65,7 +95,7 @@ export function simulate(openLearner, policy, noise = 0.1, runs = seeds) {
     try {
       phases.forEach((phase, p) => {
         for (let i = 0; i < phase.n; i++) {
-          const { text, trait } = makeTask(pick, phase.family);
+          const { text, trait } = make(pick, phase.family);
           const flip = pick() < noise;
           const need = order.indexOf(needed(trait, phase.improved));
           const { result, ticket } = learner.route({ ...gpt, task: { ...gpt.task, text } });
@@ -104,5 +134,12 @@ if (import.meta.main ?? process.argv[1]?.endsWith("learning.mjs")) {
     ["Learned, every check right", "learned", 0], ["Learned, 20% of checks wrong", "learned", 0.2]]) {
     console.log(label);
     report(simulate(openLearner, policy, noise));
+  }
+  for (const [world, title] of [["unlisted", "Weakness outside the trait list"], ["combined", "Weakness only when two traits meet"]]) {
+    console.log("\n" + title);
+    for (const [label, policy] of [["Rules only", luna], ["Learned", "learned"]]) {
+      console.log(label);
+      report(simulate(openLearner, policy, 0.1, seeds, world));
+    }
   }
 }

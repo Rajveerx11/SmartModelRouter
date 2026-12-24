@@ -72,7 +72,7 @@ Choosing the default again clears the preference. It also expires after 30 days 
 
 The SQLite file lives at `$XDG_STATE_HOME/smart-model-router/feedback.sqlite`, defaulting to `~/.local/state/smart-model-router/feedback.sqlite`. Projects and accounts under the same OS user share history within each tool. To isolate a project, set a separate `XDG_STATE_HOME` for all related commands.
 
-The database keeps task groups, model IDs, timestamps, ratings, choice counts, pending tickets, and verified outcomes with optional usage counters. It excludes prompts, answers, and account identifiers. Expired entries are pruned when the store opens.
+The database keeps task groups, trait names, listed words, model IDs, timestamps, ratings, choice counts, pending tickets, and verified outcomes with optional usage counters. It excludes prompts, answers, and account identifiers. Expired entries are pruned when the store opens.
 
 - `npm run feedback -- stats` shows recent ratings and preferences.
 - `node dist/cli.js outcomes` shows verified outcomes and usage averages after a build.

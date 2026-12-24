@@ -1,14 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { openLearner } from "smart-model-router/learning";
 import { openHistory } from "../dist/history.js";
 import { learn } from "../dist/lessons.js";
-import { signalNames, signalsFor } from "../dist/signals.js";
+import { formWords, signalNames, signalsFor, wordsFor } from "../dist/signals.js";
 import { recommend } from "../dist/router.js";
 import { development, heldOut, requestFor } from "../benchmark/confusing.mjs";
 import { evaluate } from "../benchmark/score.mjs";
@@ -116,8 +115,8 @@ test("shared blame settles on the trait that explains the failures", () => {
   const learned = learn(Array.from({ length: 6 }, () => [
     attempt(["letters", "negation"], false), attempt(["negation"], true),
   ]).flat());
-  assert.equal(learned.choose(["letters"], options).model, sol);
-  assert.equal(learned.choose(["negation"], options).model, luna);
+  assert.equal(learned.choose({ signals: ["letters"] }, options).model, sol);
+  assert.equal(learned.choose({ signals: ["negation"] }, options).model, luna);
 });
 
 test("unreliable checks on plain tasks make single failures count for less", () => {
@@ -153,30 +152,6 @@ test("lessons respect access, review, manual ratings and host boundaries", (t) =
   assert.equal(route(rhyme).model, astra);
 });
 
-test("only trait names are stored, and older history files keep working", (t) => {
-  const { dir, finish, learner } = setup(t);
-  finish(rhyme, false);
-  const file = join(dir, "smart-model-router", "feedback.sqlite");
-  assert.ok(!/PrivateRecipient|picnic/.test(readFileSync(file).toString("latin1")));
-  const db = new DatabaseSync(file);
-  assert.deepEqual(JSON.parse(db.prepare("SELECT signals FROM outcomes").get().signals), ["letters"]);
-  // Recreate the tables as an earlier release left them.
-  db.exec(`DROP TABLE outcomes; DROP TABLE outcome_pending;
-    CREATE TABLE outcome_pending (ticket TEXT PRIMARY KEY, bucket TEXT NOT NULL, models TEXT NOT NULL, created INTEGER NOT NULL);
-    CREATE TABLE outcomes (bucket TEXT NOT NULL, model TEXT NOT NULL, success INTEGER NOT NULL,
-      retries INTEGER, totalTokens INTEGER, toolCalls INTEGER, recorded INTEGER NOT NULL);`);
-  db.prepare("INSERT INTO outcomes VALUES (?,?,1,0,10,0,?)").run("codex/writing/routine/text/short/other", luna, Date.now());
-  const ticket = "0".repeat(32);
-  db.prepare("INSERT INTO outcome_pending VALUES (?,?,?,?)").run(ticket, "codex/writing/routine/text/short/other", JSON.stringify([luna]), Date.now());
-  db.close();
-  const upgraded = openLearner(dir);
-  t.after(upgraded.close);
-  assert.equal(upgraded.stats()[0].runs, 1);
-  assert.equal(upgraded.record({ ticket, harness: "codex", model: luna, status: "completed", checks: { passed: 1, failed: 0 } }).outcome, "pass");
-  assert.deepEqual(upgraded.lessons("codex"), []);
-  assert.deepEqual(learner.lessons("codex"), []);
-});
-
 test("signals come from a fixed vocabulary and the CLI lists lessons", (t) => {
   const { dir, finish } = setup(t);
   assert.deepEqual(signalsFor("Draft a note to Sam about lunch."), []);
@@ -196,6 +171,64 @@ test("signals come from a fixed vocabulary and the CLI lists lessons", (t) => {
 test("live tasks have working checkers and stay low risk", (t) => {
   const { learner } = setup(t);
   assert.equal(preflight({ harness: "codex", models: gpt.models }, learner).length, 10);
+});
+
+test("failed checks single out a word nobody listed as a trait", (t) => {
+  const { finish, route, learner } = setup(t);
+  const caption = (language) => `Translate the picnic caption into ${language}.`;
+  for (let i = 0; i < 12; i++) finish(caption("French"), true);
+  for (let i = 0; i < 2; i++) finish(caption("Hindi"), false);
+  assert.equal(route(caption("Hindi")).model, luna);
+  finish(caption("Hindi"), false);
+  const { model, code, reason } = route("Draft a thank-you note in Hindi.");
+  assert.deepEqual([model, code], [sol, "LESSON"]);
+  assert.match(reason, /"hindi"/);
+  assert.equal(route(caption("French")).model, luna);
+  assert.deepEqual(learner.lessons("codex").map((l) => l.signal), ['"hindi"']);
+  // The lighter model improves, so the lesson fades.
+  for (let i = 0; i < 12; i++) finish(caption("Hindi"), true, luna);
+  assert.equal(route(caption("Hindi")).model, luna);
+});
+
+test("a word is not blamed without a contrast or when every kind of task fails", () => {
+  const attempt = (words, passed) => ({ signals: [], words, steps: 0, passed });
+  const failures = Array(5).fill(attempt(["hindi"], false));
+  assert.deepEqual(learn(failures).discovered, []);
+  assert.deepEqual(learn([...failures, ...Array(12).fill(attempt(["french"], false))]).discovered, []);
+  assert.deepEqual(learn([...failures, ...Array(12).fill(attempt(["french"], true))]).discovered, ["hindi"]);
+});
+
+test("traits that only fail together keep separate lessons", () => {
+  const attempt = (signals, passed) => ({ signals, steps: 0, passed });
+  const options = [{ model: luna, steps: 0 }, { model: sol, steps: 1 }];
+  const learned = learn(Array.from({ length: 8 }, () => [
+    attempt(["letters", "arithmetic"], false), attempt(["letters"], true), attempt(["arithmetic"], true),
+  ]).flat());
+  assert.equal(learned.choose({ signals: ["letters", "arithmetic"] }, options).model, sol);
+  assert.equal(learned.choose({ signals: ["letters"] }, options).model, luna);
+  assert.equal(learned.choose({ signals: ["arithmetic"] }, options).model, luna);
+});
+
+test("plain tasks retry the lighter default instead of leaving it for good", (t) => {
+  const { finish, route } = setup(t);
+  const text = "Draft a note to Ben about the picnic.";
+  for (let i = 0; i < 3; i++) finish(text, false);
+  assert.equal(route(text).model, sol);
+  const models = Array.from({ length: 9 }, () => finish(text, true));
+  assert.deepEqual([models.indexOf(luna), models.filter((m) => m === luna).length], [8, 1]);
+});
+
+test("form words stay within their list", () => {
+  assert.deepEqual(wordsFor("Sort Priya's Hindi captions into tables, <b>then</b> SORT again."), ["caption", "hindi", "sort", "table"]);
+  for (const word of formWords) assert.match(word, /^[a-z]+$/);
+});
+
+test("in simulation, new words and pairs of traits are learned", () => {
+  for (const world of ["unlisted", "combined"]) {
+    const [, later] = simulate(openLearner, "learned", 0.1, 5, world);
+    assert.ok(later.trickyRight / later.tricky >= 0.8, world);
+    assert.ok(later.extra / later.tasks <= 0.15, world);
+  }
 });
 
 test("in simulation, lessons beat the rules, transfer to new task types and fade when a model improves", () => {

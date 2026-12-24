@@ -1,14 +1,17 @@
 import { referenceCheck } from "./verification.js";
 export { referenceCheck };
 import { identifier, request } from "./contract.js";
-import { openHistory } from "./history.js";
+import { HistoryError, openHistory } from "./history.js";
+import { TicketError } from "./outcomes.js";
 import { recommend, type Request } from "./router.js";
 import type { Evidence, OutcomeReport } from "./outcomes.js";
 export type { Evidence, OutcomeReport };
+export { HistoryError, TicketError };
+export class TeamModeError extends Error {}
 
 function personal() {
   if (process.env.SMR_MANAGED_CONFIG !== undefined || process.env.SMR_TEAM_CONFIG !== undefined)
-    throw new Error("Personal outcome learning is disabled in team mode");
+    throw new TeamModeError("Personal outcome learning is disabled in team mode");
 }
 
 export function openLearner(root?: string) {

@@ -75,7 +75,7 @@ Learning is opt-in. Run `npm run demo:outcomes` to see three failed sorting chec
 | Your ratings | `--feedback` lets you rate a completed answer as `pass` or `fail`. [Rating commands](docs/pickers.md#rate-an-answer) |
 | Independent checks | `--verify` compares an answer with a reference or runs a trusted checker. [Verification guide](docs/outcomes.md#verify-a-task-in-a-picker) |
 
-Independent checks also teach the router from its own mistakes. When a suggested model fails a check, the router notes which traits made the task tricky, such as letter puzzles, exact lengths or date arithmetic. Repeated failures move later tasks with the same trait up a tier, even when the wording is new. Each result then updates the lesson, so one that proves wrong or out of date fades and the lighter model is tried again. Run `smr lessons codex` to see what it has learned, or read [how lessons work](docs/outcomes.md#what-changes-a-suggestion).
+Independent checks also teach the router from its own mistakes. When a suggested model fails a check, the router notes which traits made the task tricky, such as letter puzzles, exact lengths or date arithmetic. Repeated failures move later tasks with the same trait up a tier, even when the wording is new. Each result then updates the lesson, so one that proves wrong or out of date fades and the lighter model is tried again. It can also discover causes nobody listed, such as one language or output format that keeps failing. Run `smr lessons codex` to see what it has learned, or read [how lessons work](docs/outcomes.md#what-changes-a-suggestion).
 
 Learning can reorder eligible models. It cannot override access or review rules. [Local history](docs/pickers.md#local-history) excludes prompts, answers, and account identifiers.
 

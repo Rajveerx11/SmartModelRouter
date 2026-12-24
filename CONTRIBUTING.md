@@ -15,6 +15,8 @@ npm run demo:managed
 
 Verification runs the automated tests and both simulated routing catalogs. The two demos exercise managed execution, membership and policy rollouts over local HTTPS. The recorded model trials are historical. No provider login or live generation is required. For a focused test, build with `npm run build` and run a file such as `node --test test/managed-pi.test.js`.
 
+[CI](.github/workflows/ci.yml) runs the same checks on Node.js 22.13, 24 and 26 and installs the packed archive in an empty project.
+
 ## Submit a pull request
 
 - Explain the problem and your change. Include the commands you ran and their results.
@@ -23,6 +25,6 @@ Verification runs the automated tests and both simulated routing catalogs. The t
 - Keep tests offline. Never commit credentials, employee configuration, real prompts, provider logs, local databases, policy stores, tickets or unredacted screenshots. Run live evaluations only with explicit authorization and a known quota budget.
 - Check `git diff --check` and review staged files before committing. Keep generated build output out of pull requests.
 
-For a security concern, use GitHub's private vulnerability reporting option if available. Otherwise ask the maintainer for a private channel without including sensitive details in a public issue.
+For a security concern, follow the [security policy](SECURITY.md).
 
 Contributions are covered by the repository's [MIT license](LICENSE).

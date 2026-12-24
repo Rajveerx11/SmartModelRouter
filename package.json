@@ -1,7 +1,9 @@
 {
   "name": "smart-model-router",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
+  "description": "Suggests the lightest subscription model that fits a task, and learns from failed checks.",
+  "repository": { "type": "git", "url": "git+https://github.com/Rajveerx11/SmartModelRouter.git" },
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -12,6 +14,8 @@
   },
   "files": [
     "dist",
+    "CHANGELOG.md",
+    "SECURITY.md",
     "examples",
     "docs/outcomes.md",
     "docs/execution.md",

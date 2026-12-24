@@ -1,6 +1,6 @@
 import { outcomeStore } from "./outcomes.js";
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,16 +10,61 @@ const day = 86400000;
 const preferenceLifetime = 30 * day;
 type Outcome = Rating["outcome"];
 
+// Increase this when an older release could misread the tables.
+const schema = 1;
+
+export class HistoryError extends Error {
+  constructor(readonly code: "DAMAGED" | "NEWER" | "UNAVAILABLE") {
+    super({
+      DAMAGED: "Local history is damaged. Run smr feedback reset --confirm to set it aside and start again.",
+      NEWER: "Local history was written by a newer version. Update smr.",
+      UNAVAILABLE: "Local history cannot be opened. Check permissions and free space.",
+    }[code]);
+  }
+}
+
+function location(root = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state")) {
+  const directory = join(root, "smart-model-router");
+  return { directory, file: join(directory, "feedback.sqlite") };
+}
+
+function historyError(error: unknown) {
+  if (error instanceof HistoryError) return error;
+  const code = (error as { errcode?: number }).errcode;
+  // SQLITE_CORRUPT and SQLITE_NOTADB. The low byte holds the primary code.
+  return new HistoryError(code !== undefined && [11, 26].includes(code & 0xff) ? "DAMAGED" : "UNAVAILABLE");
+}
+
+// Keep the damaged file so nothing is lost without the user's knowledge.
+export function setAsideDamagedHistory(root?: string) {
+  const { file } = location(root);
+  const kept = `${file}.damaged-${Date.now()}`;
+  for (const suffix of ["", "-journal", "-wal", "-shm"])
+    if (existsSync(file + suffix)) renameSync(file + suffix, kept + suffix);
+  return kept;
+}
+
 // One private, per-OS-user store. Separate hosts and task profiles by bucket.
 // No task text, answer text, account identifier or repository path is stored.
-export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state")) {
-  const directory = join(root, "smart-model-router");
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(join(directory, "feedback.sqlite"));
+export function openHistory(root?: string) {
+  const { directory, file } = location(root);
+  let db: DatabaseSync;
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    db = new DatabaseSync(file);
+  } catch (error) {
+    throw historyError(error);
+  }
   let outcomes;
   try {
+    chmodSync(file, 0o600);
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
+    // Upgrade under one write lock so parallel pickers cannot repeat a step.
+    db.exec("BEGIN IMMEDIATE");
+    const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
+    if (version > schema) throw new HistoryError("NEWER");
+    if (version < schema) db.exec("PRAGMA user_version = " + schema);
     db.exec(`
-      PRAGMA busy_timeout = 2000;
       CREATE TABLE IF NOT EXISTS ratings (
         bucket TEXT NOT NULL, model TEXT NOT NULL, outcome TEXT CHECK(outcome IN ('pass','fail')) NOT NULL,
         rated INTEGER NOT NULL
@@ -36,9 +81,10 @@ export function openHistory(root = process.env.XDG_STATE_HOME || join(homedir(),
     db.prepare("DELETE FROM preferences WHERE updated < ?").run(Date.now() - preferenceLifetime);
     db.prepare("DELETE FROM pending WHERE created < ?").run(Date.now() - 7 * day);
     db.prepare("DELETE FROM ratings WHERE rated < ?").run(Date.now() - 90 * day);
+    db.exec("COMMIT");
   } catch (error) {
     db.close();
-    throw error;
+    throw historyError(error);
   }
   function save(bucket: string, model: string, outcome: Outcome) {
     db.prepare("INSERT INTO ratings VALUES (?,?,?,?)").run(bucket, model, outcome, Date.now());
@@ -111,7 +157,15 @@ export type History = ReturnType<typeof openHistory>;
 
 export function feedbackCommand(args: string[]) {
   const [command, id, outcome, model] = args;
-  const history = openHistory();
+  let history: History;
+  try {
+    history = openHistory();
+  } catch (error) {
+    const resetting = command === "reset" && id === "--confirm" && args.length === 2;
+    if (!resetting || !(error instanceof HistoryError) || error.code !== "DAMAGED") throw error;
+    console.log("Kept the damaged history as " + setAsideDamagedHistory());
+    history = openHistory();
+  }
   try {
     if (command === "stats" && args.length === 1) {
       const rows = history.ratings();

@@ -2,7 +2,14 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
+import { doctor, usage, version } from "./help.js";
 import { recommend, type Request } from "./router.js";
+
+// Node.js 22 prints this ahead of JSON errors, which would break a calling harness.
+const warn = process.emitWarning;
+process.emitWarning = ((warning: string | Error, ...rest: []) => {
+  if (!String(warning).includes("SQLite is an experimental feature")) warn.call(process, warning, ...rest);
+}) as typeof process.emitWarning;
 
 async function readInput() {
   const chunks: Buffer[] = [];
@@ -86,19 +93,38 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
   }
 } else if ((["route","outcome","outcomes","verify"].includes(command ?? "") && process.argv.length === 3) ||
     (command === "lessons" && process.argv.length === 4)) {
+  const { HistoryError, openLearner, TeamModeError, TicketError } = await import("./learning.js");
   try {
-    const { openLearner } = await import("./learning.js");
     const input = command === "outcomes" || command === "lessons" ? undefined : JSON.parse(await readInput());
-    const learner = openLearner();
-    try {
-      const output = command === "route" ? learner.route(input) :
-        command === "lessons" ? learner.lessons(catalog) :
-        command === "verify" ? await learner.verify(input) :
-        command === "outcome" ? learner.record(input) : learner.stats();
+    if (command === "route") {
+      let output;
+      try {
+        const learner = openLearner();
+        try { output = learner.route(input); } finally { learner.close(); }
+      } catch (error) {
+        // History only refines a suggestion. Without it, use the rules and skip learning.
+        if (!(error instanceof HistoryError) && (error as { errcode?: number }).errcode === undefined) throw error;
+        output = { result: recommend(input), ticket: null };
+        console.error((error instanceof HistoryError ? error.message : "Local history is busy or cannot be written.") + " Using the default rules.");
+      }
       console.log(JSON.stringify(output));
-    } finally { learner.close(); }
-  } catch {
-    console.error(JSON.stringify({error:"LEARNING_UNAVAILABLE",message:"Check personal mode, local storage, input and one-use ticket."}));
+    } else {
+      const learner = openLearner();
+      try {
+        const output = command === "lessons" ? learner.lessons(catalog) :
+          command === "verify" ? await learner.verify(input) :
+          command === "outcome" ? learner.record(input) : learner.stats();
+        console.log(JSON.stringify(output));
+      } finally { learner.close(); }
+    }
+  } catch (error) {
+    // Name the cause without repeating the task, the answer or the ticket.
+    const [code, message] = error instanceof HistoryError ? ["HISTORY_" + error.code, error.message]
+      : error instanceof TeamModeError ? ["TEAM_MODE", "Personal learning is off in team mode."]
+      : error instanceof TicketError ? ["TICKET", "The ticket is unknown, used, expired or does not match the harness and model."]
+      : (error as { errcode?: number }).errcode !== undefined ? ["HISTORY_UNAVAILABLE", "Local history is busy or cannot be written."]
+      : ["INVALID_INPUT", "The input does not match the expected JSON format."];
+    console.error(JSON.stringify({ error: "LEARNING_UNAVAILABLE", code, message }));
     process.exitCode = 1;
   }
 } else if (command === "execution" && process.argv.length === 4) {
@@ -209,8 +235,10 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
   try {
     const { feedbackCommand } = await import("./history.js");
     feedbackCommand(process.argv.slice(3));
-  } catch {
-    console.error("Feedback unavailable. Check local storage, ticket age, model and whether this rating was already recorded.");
+  } catch (error) {
+    const { HistoryError } = await import("./history.js");
+    console.error(error instanceof HistoryError ? error.message
+      : "Feedback unavailable. Check the ticket age, the model and whether this rating was already recorded.");
     process.exitCode = 1;
   }
 } else if (command === "pi" && process.argv.length === 3) {
@@ -236,7 +264,14 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     console.error("Unable to preview. Check the task length and sample catalog.");
     process.exitCode = 1;
   }
+} else if (["help", "--help", "-h"].includes(command ?? "")) {
+  console.log(usage);
+} else if (command === "--version" || command === "-v") {
+  console.log(version());
+} else if (command === "doctor" && process.argv.length === 3) {
+  await doctor();
 } else {
-  console.error("Usage: smr pi-identity EXECUTABLE HOME | smr codex-identity EXECUTABLE HOME | smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr lessons HARNESS | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG  |  smr rollout ACTION STORE ...");
+  if (command) console.error("Unknown command or wrong number of arguments: " + command + "\n");
+  console.error(usage);
   process.exitCode = 2;
 }

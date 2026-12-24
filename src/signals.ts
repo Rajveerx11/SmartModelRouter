@@ -31,3 +31,26 @@ export function interacting(text: string) {
     (total, signal) => total + count(text, signal), 0);
   return conditions >= 2 || count(text, "puzzle") > 0;
 }
+
+// Candidate words for weaknesses nobody listed above. They describe the form of
+// the work, never its topic, people or places. A word means nothing until failed
+// checks single it out. The store keeps matches from this list and no other words.
+export const formWords: ReadonlySet<string> = new Set(`
+  align ascii binary bullet capitalize caption celsius checklist chronological citation classify column
+  convert count csv currency decimal descending diagram dialogue duplicate estimate extract fahrenheit
+  footnote formula fraction grid headline heading hexadecimal html json kilometer kilogram latex
+  markdown matrix merge metaphor metric nested outline overlap paragraph paraphrase pseudocode python quote
+  rank regex reorder roman rotate schedule script shuffle simulate slogan sort split spreadsheet sql
+  subtitle summarize summary table timeline transcribe translate typescript javascript xml yaml
+  arabic bengali chinese dutch english french german greek hindi italian japanese korean latin polish
+  portuguese russian spanish turkish ukrainian vietnamese
+`.trim().split(/\s+/));
+
+export function wordsFor(task: string) {
+  const found = new Set<string>();
+  for (const [word] of task.toLowerCase().matchAll(/[a-z]+/g)) {
+    const known = [word, word.replace(/s$/, "")].find((w) => formWords.has(w));
+    if (known) found.add(known);
+  }
+  return [...found].sort();
+}

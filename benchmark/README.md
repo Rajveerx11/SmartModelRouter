@@ -67,7 +67,14 @@ Run `npm run benchmark:learning`. [Simulated models](learning.mjs) have hidden w
 | Previous learner | 77% / 15% | 80% / 20% | 90% / 19% |
 | Lessons | 90% / 63% | 98% / 92% | 99% / 90% |
 
-Lessons used at most 0.04 unnecessary tiers per task, compared with 0.19 to 0.50 for the previous learner and 1.6 to 1.8 for always choosing the strongest model. The simulated weaknesses line up with traits the router can recognize. This shows that the mechanism works, not that real models fail this way.
+Two more simulated weaknesses test what a fixed list of single traits cannot express. The figures are for the last 250 of 400 tasks.
+
+| Solved, all tasks / tricky tasks / unnecessary tiers | Rules only | Trait lessons only | With discovery and pairs |
+| --- | ---: | ---: | ---: |
+| One language fails, and no trait covers it | 86% / 0% / 0 | 96% / 74% / 0.24 | 99% / 92% / 0.01 |
+| Two traits fail only when combined | 70% / 0% / 0 | 87% / 56% / 0.03 | 97% / 91% / 0.03 |
+
+In the first table, lessons used at most 0.04 unnecessary tiers per task, compared with 0.19 to 0.50 for the previous learner and 1.6 to 1.8 for always choosing the strongest model. The simulated weaknesses line up with traits the router can recognize. This shows that the mechanism works, not that real models fail this way.
 
 ### Live learning check
 
