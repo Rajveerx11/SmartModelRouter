@@ -1,4 +1,5 @@
 import type { State, Task } from "./contract.js";
+import { signalsFor } from "./signals.js";
 
 // Host feedback stays outside the untrusted v1 request and prompt.
 export type Rating = { bucket: string; model: string; outcome: "pass" | "fail" };
@@ -13,6 +14,7 @@ export function bucketFor(harness: string, task: Task, state: State) {
     : /\b(analy[sz]e|compare|calculate|reconcile|inventory|rank|forecast|csv|aggregate)\b/.test(text) ? "analysis"
     : /\b(translate|sort|convert|format|extract|transcribe|alphabetize)\b/.test(text) ? "transformation"
     : /\b(draft|write|email|e-mail|compose|rewrite|summari[sz]e|proofread|shorten)\b/.test(text) ? "writing"
+    : signalsFor(text).length ? "reasoning"
     : undefined;
   if (!family) return;
   const mode = state.fileWrite ? "write" : state.tools ? "tools" : "text";

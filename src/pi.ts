@@ -1,5 +1,4 @@
 import { prepareCheck, finishCheck, type Run } from "./verification.js";
-import { choiceBucket } from "./feedback.js";
 import { openPickerTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { offer, permittedCatalog, teamStop, assertFresh, candidate, check, choices, inclusionPrompt, message, modelId, type Catalog } from "./live.js";
@@ -208,7 +207,7 @@ export default function smart(pi: Pi) {
         }
         if (action === selectOnly) return ctx.ui.notify("Selected " + model.id + ". No prompt sent.");
         if (checker && result.feedbackBucket) {
-          pendingCheck = {harness:"pi",session,model:chosen.key,bucket:result.feedbackBucket,task:text,
+          pendingCheck = {harness:"pi",session,model:chosen.key,bucket:result.feedbackBucket,task:text,steps:result.steps,
             verify:checker,started:false,tokens:0,calls:0,invalid:false};
           try { pi.sendUserMessage(text, { expandPromptTemplates:false }); }
           catch (error) { pendingCheck = undefined; throw error; }
@@ -218,7 +217,7 @@ export default function smart(pi: Pi) {
         if (history && result.feedbackBucket) {
           try {
             if (outcomes) {
-              const ticket = history.outcomes.issue(choiceBucket(result.feedbackBucket,text),[chosen.key]);
+              const ticket = history.outcomes.issue({bucket:result.feedbackBucket,text,steps:result.steps},[chosen.key]);
               return ctx.ui.notify("Outcome hook " + JSON.stringify({ticket,harness:"pi",model:chosen.key}), "info");
             }
             const id = history.ticket(result.feedbackBucket, [chosen.key]);

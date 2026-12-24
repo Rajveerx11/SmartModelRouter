@@ -1,7 +1,6 @@
 import { referenceCheck } from "./verification.js";
 export { referenceCheck };
-import { request } from "./contract.js";
-import { choiceBucket } from "./feedback.js";
+import { identifier, request } from "./contract.js";
 import { openHistory } from "./history.js";
 import { recommend, type Request } from "./router.js";
 import type { Evidence, OutcomeReport } from "./outcomes.js";
@@ -25,7 +24,7 @@ export function openLearner(root?: string) {
     const result = base.decision === "recommend" ? store.suggest(base, req.task.text, ratings) : base;
     const ticket =
       result.decision === "recommend" && result.feedbackBucket
-        ? store.issue(choiceBucket(result.feedbackBucket, req.task.text), [
+        ? store.issue({ bucket: result.feedbackBucket, text: req.task.text, steps: result.steps }, [
             result.model,
             ...result.alternatives,
           ])
@@ -120,6 +119,10 @@ export function openLearner(root?: string) {
     stats() {
       personal();
       return store.stats();
+    },
+    lessons(harness: string) {
+      personal();
+      return store.lessons(identifier.parse(harness));
     },
     close: history.close,
   };

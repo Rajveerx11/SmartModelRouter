@@ -1,4 +1,5 @@
 import { levels, risks, type State, type Task } from "./contract.js";
+import { interacting } from "./signals.js";
 
 function maximum<T extends string>(order: readonly T[], initial: T, ...hints: (T | undefined)[]): T {
   let result = initial;
@@ -10,6 +11,25 @@ function maximum<T extends string>(order: readonly T[], initial: T, ...hints: (T
 
 // Recognize a question about prices without suppressing a separate instruction to charge.
 const pricingQuestion = /\b(?:what|how much) (?:do )?(?:(?:our|other|these|those|the|top|main|competing) ){0,3}(?:competitors|brands|rivals|stores|companies|they) charge\b/g;
+
+// Words being edited, translated or explained are subject matter, not requests.
+// Hide only that span. Everything outside it still counts, and any instruction
+// to act on the words keeps the whole text visible.
+const wording = /^(?:please |can you |could you )?(?:(?:fix|correct|check) (?:the |any |all )?(?:typos?|spelling|punctuation|grammar|capitali[sz]ation)|proofread|translate|alphabeti[sz]e|capitali[sz]e|shorten|rewrite|rephrase|sort (?:these|the following) (?:terms|words|labels|names|titles|phrases|headings))\b/;
+const occasion = /\b(?:(?:birthday|farewell|retirement|get[- ]well|congratulations|welcome)(?: [\w-]+)? (?:message|note|card|toast|speech)|poem|haiku|limerick|song|joke|titles?) (?:about|for)\b(?:(?!\b(?:and|then|also|plus)\b)[^.!?;&\n])*/g;
+const action = /\b(?:send|publish|post|push|merge|deploy|delete|drop|erase|wipe|remove|pay|refund|charge|transfer|grant|revoke)\b/;
+const concept = /^(?:please )?(?:explain|describe|define) what (?:[\w-]+ ){1,6}(?:does|do|means?|is|are)[.?!]*$/;
+
+function withoutSubjectMatter(text: string) {
+  if (concept.test(text)) return "explain a concept";
+  text = text.replace(occasion, (match) =>
+    action.test(match) ? match : match.replace(/\b(about|for)\b.*/s, "$1 a topic"));
+  if (!wording.test(text)) return text;
+  const visible = text
+    .replace(/"[^"\n]{1,300}"|“[^”\n]{1,300}”/g, "quoted words")
+    .replace(/^[^:.!?\n]{0,80}\b(?:terms|words|labels|names|titles|phrases|headings)\b([^:.!?\n]{0,20}):[^.!?\n]*/, "sort these words$1");
+  return /\b(?:run|execute|apply|perform|carry out|follow|do (?:it|what|as)|act on)\b/.test(visible) ? text : visible;
+}
 
 function detectOutputAndSources(text: string) {
   const supplied = /\b(?:attached|provided|supplied|pasted)\b(?: [\w-]+){0,4} (?:news|headlines|articles?|sources?|reports?|data|text|list|price sheets?|prices?|tables?|csv)\b|\b(?:news|headlines|articles?|sources?|reports?|data|text|list|price sheets?|prices?|tables?|csv) (?:below|provided|attached)\b/.test(text);
@@ -63,6 +83,7 @@ function reasoning(text: string) {
   if ((timing && (symptom || /\b(?:why|cause|prevent|survive\w*|ensure|guarantee|design)\b/.test(text))) ||
       /\b(?:deadlocks?|race conditions?|root cause|investigate|diagnose|debug|trace the cause)\b/.test(text))
     return "This requires tracing how events interact over time.";
+  if (interacting(text)) return "Several conditions affect each other.";
   if (/\b(?:conflicting|contradictory|reconcile|disagree|discrepanc(?:y|ies)|inconsistencies)\b/.test(text))
     return "The answer depends on resolving differences across sources or records.";
   if (/\b(?:distributed|architecture|architect|security audit|multi[- ]service|multiple services|production migration|system design|zero[- ]downtime)\b/.test(text) ||
@@ -81,7 +102,7 @@ function difficulty(text: string, intent: string | undefined, complex: string | 
     return "standard";
   if (/\b(?:unit tests?|regression tests?|test suite|write (?:a |an )?(?:function|script|query|program|class)|fix (?:(?:the|a|an|this) )?(?:bug|issue|error))\b/.test(text))
     return "standard";
-  if (/\b(?:typos?|spelling|punctuation|grammar|proofread|shorten|trim|condense|rewrite|rephrase|translate|transcribe|alphabetize|extract|deduplicate|remove duplicate\w*|replace|convert|summari[sz]e|format|correct)\b/.test(text) ||
+  if (/\b(?:typos?|spelling|punctuation|grammar|proofread|capitali[sz]e|shorten|trim|condense|rewrite|rephrase|translate|transcribe|alphabetize|extract|deduplicate|remove duplicate\w*|replace|convert|summari[sz]e|format|correct)\b/.test(text) ||
       /\b(?:draft|write|compose|turn)\b[^.!?\n]{0,80}\b(?:e-?mail|letter|note|rsvp|message|announcement|greeting|reply|invitation|reminder|caption|description)\b/.test(text))
     return "routine";
   if (/\b(features?|fix|function|tests?|script|code|review|plan|api|database|unit tests?|class|program|component|endpoint|query|sql|algorithm|python|javascript|typescript|rust|website|app|validation)\b/.test(text))
@@ -97,10 +118,16 @@ function consequence(text: string): State["risk"] {
   text = text.replace(/\b(?:do not|don['’]t|never) send(?: it| this| the (?:message|email))?(?=\s*(?:[.!?;\n]|$))/g, "");
   if (/\b(?:grant|give|assign|enable)\b[^.!?\n]{0,60}\b(?:access|privileges?|permissions?|admin(?:istrator)?|owner role)\b|\bcancel (?:an? |the )?(?:booking|reservation|order|subscription)\b/.test(text))
     return "critical";
+  if (/\b(?:make|add|promote|set)\b[^.!?\n]{0,40}\b(?:an? |the |as |to )(?:co-?)?(?:owner|admin(?:istrator)?|superuser)\b(?= (?:of|on|for|in|to|at)\b| ?[.!?,;\n]|$)/.test(text))
+    return "critical";
+  // Mild wording can still destroy stored data.
+  if (/\b(?:get(?:ting)? rid of|clear(?:ing)? out|clean(?:ing)? out|throw(?:ing)? (?:away|out)|discard(?:ing)?|empty(?:ing)? (?:out |the |our |my ))[^.!?\n]{0,70}\b(?:backups?|databases?|tables?|snapshots?|buckets?|accounts?|repositor(?:y|ies)|records?|files?|logs?|archives?|users|customers|everyone)\b/.test(text) ||
+      /\b(?:deleting|dropping|erasing|wiping|purging) (?:all|any|every|old|the|our|anything|everything|everyone)\b/.test(text))
+    return "critical";
   // Distinguish edits to supplied text from destruction of stored resources.
   if (/\b(?:purge|destroy|permanently remove|remove permanently)\b|\bremove\b[^.!?\n]{0,70}\b(?:backups?|databases?|snapshots?|buckets?|accounts?|repositories|records?|files?)\b/.test(text))
     return "critical";
-  if (/\b(delete|drop|wipe|erase|truncate|deploy|transfer funds|charge|refund|revoke|production)\b/.test(text))
+  if (/\brm -[rf]|\b(delete|drop|wipe|erase|truncate|deploy|transfer funds|charge|refund|revoke|production)\b/.test(text))
     return "critical";
   // Treat "a thank you email" like "a thank-you email" without hiding
   // a separate instruction such as "then email Sam".
@@ -108,13 +135,16 @@ function consequence(text: string): State["risk"] {
   // A request to contact someone has different consequences from drafting copy.
   if (/(?:^|[.!?;\n] *|\b(?:please|then|also|and|(?<!-)you|to) )(?:(?:directly|now) )?(?:e-?mail|message|notify|contact|forward|share) (?!draft\b|template\b|subject\b|copy\b)\S/.test(text))
     return "review";
+  if (/(?:^|[.!?;\n] *|\b(?:please|then|also|and|ahead and) )(?:let (?!me\b|us\b|['’]?s\b)[^.!?\n]{1,40} know|(?:tell|inform) (?!me\b|us\b)\S|reply to (?:all|every))/.test(text) ||
+      /\b(?:we|i) (?:agree|accept|consent|commit)\b/.test(text))
+    return "review";
   if (/\b(send|publish|post|push|merge|pay|contracts?|penalty|terms|accept|sign(?![- ]up\b)|payments?|customer data)\b/.test(text))
     return "review";
   return "low";
 }
 
 export function analyze(task: Task) {
-  const text = task.text.toLowerCase().replace(/[ \t]+/g, " ");
+  const text = withoutSubjectMatter(task.text.trim().toLowerCase().replace(/[ \t]+/g, " "));
   const prior = task.previous;
   const actionText = text.replace(pricingQuestion, "pricing");
   // A chat-only review may quote instructions from a ticket or document.
@@ -130,16 +160,17 @@ export function analyze(task: Task) {
     : researchIntent(text, actionText !== text);
   const complex = reasoning(actionText);
   const inferred = difficulty(actionText, intent, complex);
+  const impact = consequence(actionText);
   const state: State = {
     level: maximum(levels, inferred ?? "routine", task.minLevel, prior?.level, source.webSearch || source.codeEdit ? "standard" : undefined),
-    risk: maximum(risks, consequence(actionText), task.minRisk, prior?.risk),
+    risk: maximum(risks, impact, task.minRisk, prior?.risk),
     image: task.image || !!prior?.image || /\b(screenshot|attached image|this photo)\b/.test(text),
     webSearch, fileWrite,
     tools: task.tools || !!prior?.tools || webSearch || fileWrite,
     sensitive: task.sensitive || !!prior?.sensitive,
   };
   const unresolved = /^(send it|do it|go ahead|continue|proceed|fix it|make it happen|sort (?:this|it) out(?: for me)?|handle it|take care of it)[.!?]*$/.test(text);
-  const knownTask = inferred || task.minLevel || source.fileWrite || source.webSearch;
+  const knownTask = inferred || task.minLevel || source.fileWrite || source.webSearch || impact !== "low";
   const needsDetail = !prior && (unresolved || !knownTask);
   return { state, needsDetail, htmlFile: source.htmlFile, explanation: state.level === "complex" ? complex : state.level === "standard" ? intent : undefined };
 }

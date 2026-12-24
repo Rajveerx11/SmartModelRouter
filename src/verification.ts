@@ -4,7 +4,6 @@ import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { check, HostError } from "./live.js";
-import { choiceBucket } from "./feedback.js";
 import type { History } from "./history.js";
 import type { Evidence } from "./outcomes.js";
 
@@ -92,7 +91,14 @@ export async function prepareCheck(
     });
 }
 
-export type Run = { harness: string; model: string; bucket: string; task: string; verify: Verifier };
+export type Run = {
+  harness: string;
+  model: string;
+  bucket: string;
+  task: string;
+  steps?: Record<string, number>;
+  verify: Verifier;
+};
 export async function finishCheck(
   history: History,
   run: Run,
@@ -103,8 +109,8 @@ export async function finishCheck(
     if (!output?.trim() || Buffer.byteLength(output) > 1_048_576) return "ignored";
     const evidence = await run.verify(output);
     if (evidence.status !== "completed") return "ignored";
-    const { harness, model, bucket, task } = run;
-    const ticket = history.outcomes.issue(choiceBucket(bucket, task), [model]);
+    const { harness, model, bucket, task, steps } = run;
+    const ticket = history.outcomes.issue({ bucket, text: task, steps }, [model]);
     return history.outcomes.record({ ticket, harness, model, ...usage, ...evidence }).outcome;
   } catch {
     return "ignored";

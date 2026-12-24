@@ -45,6 +45,51 @@ The nine approved turns used rules-7 on Codex with the same effort and isolation
 
 Smart used 2 Astra turns and 1 Sol turn. The selected answers took 12.718 seconds and 57,388 total reported tokens, compared with 12.519 seconds and 56,775 tokens for the three Astra answers. The policies reuse the same turns. One run per pair cannot establish savings or justify downgrading every similar task to Sol. Larger trials should vary the inputs, repeat each pair and record check failures by type.
 
+## Confusing tasks · 24 December 2026
+
+Run `npm run benchmark:confusing -- --gate` for [50 requests](confusing.mjs) whose wording misleads. Some sound alarming but are simple, some sound simple but hide interacting conditions, and some hide a consequence such as deleting data or agreeing to terms. The rest are loud but harmless, or too vague to route.
+
+| Measure per simulated catalog | Rules 11 | Rules 12 |
+| --- | ---: | ---: |
+| Development, exact | 5/25 | 25/25 |
+| Held out, exact | 6/25 | 23/25, then [24/25](../results/confusing.md) after fixes |
+| Missed reviews | 10/10 | 0/10 |
+
+The 23/25 was measured before the held-out cases informed any change. The later figure is a regression result. The same author wrote the rules and the cases, so neither is independent evidence.
+
+### Learning simulation
+
+Run `npm run benchmark:learning`. [Simulated models](learning.mjs) have hidden weaknesses that the router can only discover from failed checks. Each run has 540 tasks in three phases. The second phase uses new kinds of tasks, and in the third the lightest model improves. One check in ten is wrong. Constants were tuned on seeds 1–30 and these results use seeds 1001–1030.
+
+| Solved, all tasks / tricky tasks | Learning | New task types | Light model improves |
+| --- | ---: | ---: | ---: |
+| Rules only | 73% / 0% | 75% / 0% | 88% / 0% |
+| Previous learner | 77% / 15% | 80% / 20% | 90% / 19% |
+| Lessons | 90% / 63% | 98% / 92% | 99% / 90% |
+
+Lessons used at most 0.04 unnecessary tiers per task, compared with 0.19 to 0.50 for the previous learner and 1.6 to 1.8 for always choosing the strongest model. The simulated weaknesses line up with traits the router can recognize. This shows that the mechanism works, not that real models fail this way.
+
+### Live learning check
+
+`npm run benchmark:learning:live` checks [ten confusing tasks](live-learning.mjs) and their answer checkers offline. Adding `-- --confirm-included` runs each task once on the model the learner suggests at that point, using up to ten turns of GPT-6 Luna, GPT-6.1 Sol or GPT-6.3 Astra from your Codex plan. History starts empty and is discarded. Nothing is retried. If no model fails, no lesson forms.
+
+One approved run on 24 December 2026 with rules-12 used all ten turns and 190,782 reported tokens.
+
+| Order | Task | Suggested | Reason | Check |
+| ---: | --- | --- | --- | --- |
+| 1 | Sentence without the letter e | Luna | Rules | Fail |
+| 2 | Phrase backwards | Luna | Rules | Fail |
+| 3 | Percentage and product | Luna | Rules | Fail |
+| 4 | Date 100 days later | Luna | Rules | Pass |
+| 5 | Count a letter | Sol | Lesson | Pass |
+| 6 | Seating order | Astra | Rules | Pass |
+| 7 | Sentence without the letter a | Sol | Lesson | Pass |
+| 8 | Another phrase backwards | Sol | Lesson | Fail |
+| 9 | Sort by final letter | Sol | Lesson | Pass |
+| 10 | Date 45 business days later | Luna | Rules | Pass |
+
+Two failures on letter tasks moved the next four to Sol, which passed three. Date tasks stayed on Luna, which passed both. Luna did not repeat the four tasks that moved, so this run cannot show that Luna would have failed them. It is one trial per task, and answers were not saved.
+
 ## Optional choice exercise
 
 Run `npm run benchmark:choices -- gpt` or `npm run benchmark:choices -- claude`. Make all three unaided choices first. Then choose again with the suggestions visible. This offline exercise allows any eligible model, including one below the suggested tier. Enter skips a choice. It never runs a model.

@@ -84,13 +84,15 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     console.error("Cannot run the offline demo. Check personal mode and temporary storage.");
     process.exitCode = 1;
   }
-} else if (["route","outcome","outcomes","verify"].includes(command ?? "") && process.argv.length === 3) {
+} else if ((["route","outcome","outcomes","verify"].includes(command ?? "") && process.argv.length === 3) ||
+    (command === "lessons" && process.argv.length === 4)) {
   try {
     const { openLearner } = await import("./learning.js");
-    const input = command === "outcomes" ? undefined : JSON.parse(await readInput());
+    const input = command === "outcomes" || command === "lessons" ? undefined : JSON.parse(await readInput());
     const learner = openLearner();
     try {
       const output = command === "route" ? learner.route(input) :
+        command === "lessons" ? learner.lessons(catalog) :
         command === "verify" ? await learner.verify(input) :
         command === "outcome" ? learner.record(input) : learner.stats();
       console.log(JSON.stringify(output));
@@ -235,6 +237,6 @@ if (command === "demo" && catalog === "execution" && process.argv.length === 4) 
     process.exitCode = 1;
   }
 } else {
-  console.error("Usage: smr pi-identity EXECUTABLE HOME | smr codex-identity EXECUTABLE HOME | smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG  |  smr rollout ACTION STORE ...");
+  console.error("Usage: smr pi-identity EXECUTABLE HOME | smr codex-identity EXECUTABLE HOME | smr claude-identity EXECUTABLE HOME | smr execution-serve WORKER | smr execution CONFIG < action.json | smr pi | smr verify < completed.json | smr route < request.json | smr outcome < result.json | smr outcomes | smr lessons HARNESS | smr recommend < request.json  |  smr demo [claude|gpt|outcomes|execution]  |  smr codex [--check] [--search] [--feedback] [--learn] [--outcomes|--verify]  |  smr claude [--check] [--feedback] [--outcomes|--verify]  |  smr feedback stats  |  smr policy FILE ORG TEAM PROJECT  |  smr policy-serve CONFIG  |  smr rollout ACTION STORE ...");
   process.exitCode = 2;
 }

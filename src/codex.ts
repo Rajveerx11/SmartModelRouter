@@ -261,14 +261,14 @@ export async function runCodex(server: Server, ask: Ask, print: Print, inspectOn
   const usage = await sendOnce(server, opened.thread.id, model, text, print, false, answer => { output = answer; });
   if (verify && history && result.feedbackBucket) {
     const outcome = await finishCheck(history, {
-      harness:"codex", model:selected.key, bucket:result.feedbackBucket, task:text, verify,
+      harness:"codex", model:selected.key, bucket:result.feedbackBucket, task:text, steps:result.steps, verify,
     }, output, {totalTokens:usage?.totalTokens});
     print("Verification " + outcome);
     return;
   }
   if (mode.outcomes && history && result.feedbackBucket) {
     try {
-      const ticket = history.outcomes.issue(choiceBucket(result.feedbackBucket,text),[selected.key]);
+      const ticket = history.outcomes.issue({bucket:result.feedbackBucket,text,steps:result.steps},[selected.key]);
       print("Outcome hook " + JSON.stringify({ticket,harness:"codex",model:selected.key,totalTokens:usage?.totalTokens}));
     } catch {
       print("Turn completed. No outcome ticket was saved.");

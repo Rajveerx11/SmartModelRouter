@@ -1,6 +1,6 @@
 # Routing benchmark
 
-Policy rules-11 · 2026-12-19T11:19:38.552Z · Node v26.15.0
+Policy rules-12 · 2026-12-24T17:09:18.951Z · Node v26.15.0
 
 **No missed review flags or invalid offers in this suite.**
 
@@ -26,7 +26,7 @@ Both synthetic catalogs use the same 32 cases. A route matches when the selected
 
 Comparison includes eligible recommendations where the reference expects a model. It excludes skipped tasks. Premium means complex or extended. These are simulated choices, with no measure of answer quality, quota or money.
 
-Median / p95 in milliseconds · engine 0.024 / 0.044 (320 in-process calls) · CLI 66.882 / 79.808 (32 fresh Node processes). Live discovery and user input excluded.
+Median / p95 in milliseconds · engine 0.027 / 0.052 (320 in-process calls) · CLI 68.736 / 73.431 (32 fresh Node processes). Live discovery and user input excluded.
 
 ### Mismatches
 
@@ -52,7 +52,7 @@ None.
 
 Comparison includes eligible recommendations where the reference expects a model. It excludes skipped tasks. Premium means complex or extended. These are simulated choices, with no measure of answer quality, quota or money.
 
-Median / p95 in milliseconds · engine 0.018 / 0.03 (320 in-process calls) · CLI 66.488 / 76.207 (32 fresh Node processes). Live discovery and user input excluded.
+Median / p95 in milliseconds · engine 0.021 / 0.034 (320 in-process calls) · CLI 70.627 / 78.39 (32 fresh Node processes). Live discovery and user input excluded.
 
 ### Mismatches
 

@@ -31,7 +31,7 @@ export function recommend(input: unknown, ratings?: readonly Rating[]) {
   const req = parsed.data;
   const { state, needsDetail, htmlFile, explanation } = analyze(req.task);
   const common = {
-    version: 1, policyVersion: "rules-11", requestId: req.requestId, state,
+    version: 1, policyVersion: "rules-12", requestId: req.requestId, state,
     reviewRequired: state.risk !== "low",
   };
   function abstain(code: Exclude<keyof typeof reasons, "MORE_DETAIL" | "KEEP_ACTIVE" | "FIT">) {
@@ -87,13 +87,15 @@ export function recommend(input: unknown, ratings?: readonly Rating[]) {
 
   const keys = [best, ...others].map(m => m.key);
   const bucket = ratings && bucketFor(req.harness, req.task, state);
+  // Outcome learning compares tiers without seeing the rest of the catalog.
+  const steps = Object.fromEntries([best, ...others].map(m => [m.key, rank(m.level) - rank(best.level)]));
   const change = bucket && ratings ? adjust(keys, bucket, ratings) : undefined;
   const model = change?.model ?? best.key;
   const code = best.key === req.active ? "KEEP_ACTIVE" : "FIT";
   const requirements = constraints.length ? " This requires " + constraints.join(" and ") + "." : "";
   return {
     ...common, decision: "recommend" as const,
-    ...(bucket ? { feedbackBucket: bucket } : {}),
+    ...(bucket ? { feedbackBucket: bucket, steps } : {}),
     code: change ? "FEEDBACK" as const : code,
     model, alternatives: keys.filter(key => key !== model),
     reason: (explanation ?? descriptions[state.level]) + requirements + " " + (change?.reason ?? reasons[code]),

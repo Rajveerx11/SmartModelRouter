@@ -1,5 +1,4 @@
 import { prepareCheck, finishCheck } from "./verification.js";
-import { choiceBucket } from "./feedback.js";
 import type { LiveTeam } from "./live-team.js";
 import type { History } from "./history.js";
 import { execFile } from "node:child_process";
@@ -130,7 +129,7 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
     const run = await submitClaude(model.split("/")[1]!, text, signal);
     print(run.answer.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""));
     const outcome = await finishCheck(history, {
-      harness:"claude-code", model, bucket:result.feedbackBucket, task:text, verify:checker,
+      harness:"claude-code", model, bucket:result.feedbackBucket, task:text, steps:result.steps, verify:checker,
     }, run.verified ? run.answer : undefined, {toolCalls:0});
     print("Verification " + outcome);
     return;
@@ -140,7 +139,7 @@ export async function runClaude(ask: Ask, print: (s: string) => void, inspectOnl
     print("/model " + key.split("/")[1] + (i === 0 ? " (recommended)" : "")));
   if (history && result.feedbackBucket) {
     if (outcomes) {
-      const ticket = history.outcomes.issue(choiceBucket(result.feedbackBucket,text),[result.model,...result.alternatives]);
+      const ticket = history.outcomes.issue({bucket:result.feedbackBucket,text,steps:result.steps},[result.model,...result.alternatives]);
       print("Outcome hook " + JSON.stringify({ticket,harness:"claude-code"}));
       return;
     }

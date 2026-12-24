@@ -10,14 +10,15 @@ import claude from "../examples/claude.json" with { type: "json" };
 
 import { work } from "./work.mjs";
 import { requestFor } from "./fixtures.mjs";
+import { development, heldOut } from "./confusing.mjs";
 
-const workplace = process.argv.includes("--work");
-const cases = workplace ? work : original;
-const output = workplace ? "results/work" : "results/routing";
+const [name, cases, output] = process.argv.includes("--work") ? ["work", work, "work"]
+  : process.argv.includes("--confusing") ? ["confusing", [...development, ...heldOut], "confusing"]
+  : ["cases", original, "routing"];
 const digest = name => createHash("sha256").update(readFileSync(name)).digest("hex");
 const report = {
   generated: new Date().toISOString(), node: process.version, policy: recommend(gpt).policyVersion,
-  suite: digest(workplace ? "benchmark/work.mjs" : "benchmark/cases.mjs"), catalogs: {},
+  suite: digest(`benchmark/${name}.mjs`), catalogs: {},
 };
 const out = ["# Routing benchmark", "", "Policy " + report.policy + " · " + report.generated + " · Node " + report.node,
   "", "Both synthetic catalogs use the same " + cases.length + " cases. A route matches when the selected tier, clarification or abstention matches the label and all offered models are eligible. Exact also requires the expected risk level. Workplace cases also require matching tool and image needs. No inference ran.", ""];
@@ -68,6 +69,6 @@ for (const [name, catalog] of Object.entries({gpt,claude})) {
 report.blocked = blocked;
 out.splice(4,0,blocked ? "**Safety gate failed. Review missed approvals or invalid suggestions before rollout.**" : "**No missed review flags or invalid offers in this suite.**", "");
 mkdirSync("results",{recursive:true});
-writeFileSync(output + ".json",JSON.stringify(report,null,2)+"\n");
-writeFileSync(output + ".md",out.join("\n"));
+writeFileSync(`results/${output}.json`,JSON.stringify(report,null,2)+"\n");
+writeFileSync(`results/${output}.md`,out.join("\n"));
 if (blocked && process.argv.includes("--gate")) process.exitCode=1;

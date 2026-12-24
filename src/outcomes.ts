@@ -3,7 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { identifier, modelKey } from "./contract.js";
 import { choiceBucket, preferenceAllowed, type Rating } from "./feedback.js";
+import { learn, type Attempt } from "./lessons.js";
 import type { recommend } from "./router.js";
+import { signalNames, signalsFor, type Signal } from "./signals.js";
 
 const day = 86_400_000;
 const count = z.int().nonnegative().max(1_000_000_000);
@@ -55,6 +57,11 @@ function summarize(rows: Row[]) {
       toolCalls: mean("toolCalls"),
     };
   });
+}
+
+// Keep evidence about tricky wording away from plain tasks in the same group.
+function groupFor(bucket: string, text: string, signals: Signal[]) {
+  return [choiceBucket(bucket, text), ...signals.map((s) => s.replaceAll(" ", "-"))].join("/");
 }
 
 type Summary = ReturnType<typeof summarize>[number];
@@ -133,6 +140,14 @@ export function outcomeStore(db: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS outcomes_group ON outcomes(bucket, model, recorded);
   `);
+  // Stores created before lessons existed keep their history.
+  for (const [table, column] of [
+    ["outcome_pending", "context TEXT"],
+    ["outcomes", "signals TEXT"],
+    ["outcomes", "steps INTEGER"],
+  ] as const)
+    if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column.split(" ")[0]!))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
   db.prepare("DELETE FROM outcome_pending WHERE created < ?").run(Date.now() - 7 * day);
   db.prepare("DELETE FROM outcomes WHERE recorded < ?").run(Date.now() - 90 * day);
 
@@ -148,20 +163,78 @@ export function outcomeStore(db: DatabaseSync) {
     return summarize(rows as Row[]);
   }
 
+  function lessons(harness: string) {
+    const rows = db
+      .prepare(
+        `SELECT signals, steps, success FROM (SELECT rowid AS seq, * FROM outcomes
+          WHERE signals IS NOT NULL AND recorded >= ? AND substr(bucket, 1, ?) = ?
+          ORDER BY rowid DESC LIMIT 500) ORDER BY seq`,
+      )
+      .all(Date.now() - 90 * day, harness.length + 1, harness + "/");
+    return learn(
+      rows.map((row): Attempt => {
+        const names: string[] = JSON.parse(String(row.signals));
+        return {
+          signals: signalNames.filter((s) => names.includes(s)),
+          steps: Number(row.steps),
+          passed: row.success === 1,
+        };
+      }),
+    );
+  }
+
+  // Reliable direct results for the same kind of task come first. Otherwise apply
+  // what failures taught about the traits this task shares.
+  function applyLessons(result: Recommendation, signals: Signal[], stats: Summary[], eligible: string[]) {
+    const steps = result.steps;
+    if (!steps || result.code === "FEEDBACK") return result;
+    const direct = stats.find((s) => s.model === result.model);
+    if (direct && direct.runs >= 3 && direct.rate >= 2 / 3) return result;
+    const options = [result.model, ...eligible].map((model) => ({ model, steps: steps[model] ?? 0 }));
+    const { model, uncertain, because } = lessons(result.feedbackBucket!.split("/")[0]!).choose(signals, options);
+    if (!because.length) return result;
+    const traits = because.join(" and ");
+    const warning = uncertain
+      ? " No eligible model has done well on these tasks, so check the answer carefully or split the task."
+      : "";
+    if (model === result.model) return uncertain ? { ...result, reason: result.reason + warning } : result;
+    return {
+      ...result,
+      code: "LESSON" as const,
+      model,
+      alternatives: [result.model, ...result.alternatives.filter((key) => key !== model)],
+      reason:
+        "Lighter models failed checks on tasks with " + traits + ". " + model + " is more likely to pass." + warning,
+    };
+  }
+
   function suggest(result: Recommendation, text: string, ratings: readonly Rating[] = []) {
     const bucket = result.feedbackBucket;
     if (!bucket) return result;
     const eligible = result.alternatives.filter((model) => preferenceAllowed(bucket, model, ratings));
-    return rerank(result, stats(choiceBucket(bucket, text)), eligible);
+    const signals = signalsFor(text);
+    const history = stats(groupFor(bucket, text, signals));
+    // Group averages never retry the model they moved away from. Lessons do.
+    return signals.length
+      ? applyLessons(result, signals, history, eligible)
+      : rerank(result, history, eligible);
   }
 
-  function issue(bucket: string, models: string[]) {
+  // Keeps the names of known traits and tier steps, never the task text.
+  function issue(
+    task: { bucket: string; text: string; steps?: Record<string, number> },
+    models: string[],
+  ) {
     const ticket = randomBytes(16).toString("hex");
-    db.prepare("INSERT INTO outcome_pending VALUES (?,?,?,?)").run(
+    const signals = signalsFor(task.text);
+    db.prepare(
+      "INSERT INTO outcome_pending (ticket, bucket, models, created, context) VALUES (?,?,?,?,?)",
+    ).run(
       ticket,
-      bucket,
+      groupFor(task.bucket, task.text, signals),
       JSON.stringify(models),
       Date.now(),
+      task.steps ? JSON.stringify({ signals, steps: task.steps }) : null,
     );
     return ticket;
   }
@@ -171,7 +244,7 @@ export function outcomeStore(db: DatabaseSync) {
     db.exec("BEGIN IMMEDIATE");
     try {
       const row = db
-        .prepare("SELECT bucket,models FROM outcome_pending WHERE ticket = ? AND created >= ?")
+        .prepare("SELECT bucket,models,context FROM outcome_pending WHERE ticket = ? AND created >= ?")
         .get(r.ticket, Date.now() - 7 * day);
       if (
         !row ||
@@ -188,7 +261,11 @@ export function outcomeStore(db: DatabaseSync) {
               ? "pass"
               : "ignored";
       if (r.status === "completed" && outcome !== "ignored") {
-        db.prepare("INSERT INTO outcomes VALUES (?,?,?,?,?,?,?)").run(
+        const context = row.context === null ? undefined : JSON.parse(String(row.context));
+        db.prepare(
+          `INSERT INTO outcomes (bucket, model, success, retries, totalTokens, toolCalls, recorded, signals, steps)
+            VALUES (?,?,?,?,?,?,?,?,?)`,
+        ).run(
           row.bucket!,
           r.model,
           Number(outcome === "pass"),
@@ -196,6 +273,8 @@ export function outcomeStore(db: DatabaseSync) {
           r.totalTokens ?? null,
           r.toolCalls ?? null,
           Date.now(),
+          context ? JSON.stringify(context.signals) : null,
+          context?.steps[r.model] ?? null,
         );
       }
       db.prepare("DELETE FROM outcome_pending WHERE ticket = ?").run(r.ticket);
@@ -206,5 +285,5 @@ export function outcomeStore(db: DatabaseSync) {
       throw error;
     }
   }
-  return { stats, suggest, issue, record };
+  return { stats, suggest, issue, record, lessons: (harness: string) => lessons(harness).list() };
 }
