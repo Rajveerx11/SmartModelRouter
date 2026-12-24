@@ -37,11 +37,13 @@ npm run --silent policy -- examples/team-policy.json northwind marketing press <
 
 The second command accepts a policy file, organization, team and project in that order. It reads a [v1 routing request](../examples/gpt.json) from stdin. Change `press` to `launch` to see the same marketing email without a mandatory project review. Select `internal` as marketing to test a membership rejection.
 
+To compare a new policy before releasing it, run the same request against both files. `result.reviewRequired`, `result.model` and `audit.blocked` show what would change. In managed mode you can then [stage the new policy](managed.md#stage-and-roll-back-a-policy) for selected teams.
+
 The [sample policy](../examples/team-policy.json) uses invented teams. The catalog describes the models a host has discovered. A policy can only narrow this set.
 
 | Field | Behavior |
 | --- | --- |
-| `version` and `revision` | Version 1 defines the file format. Increment the positive revision for each published change. |
+| `version` and `revision` | Version 1 defines the file format. Increment the positive revision for each published change. A [policy store](managed.md#stage-and-roll-back-a-policy) enforces this. |
 | `organization`, `teams`, `projects` | Exact IDs. Each project lists its permitted teams. Unknown scopes, duplicate definitions and unrecognized fields fail validation. |
 | `allowedModels` | Required organization list of exact provider/model IDs. Team and project lists intersect it. An empty list removes all options. |
 | `denyCapabilities` | Any layer can block tasks requiring `webSearch`, `fileWrite`, `image` or `tools`. Inferred and inherited requirements count. |

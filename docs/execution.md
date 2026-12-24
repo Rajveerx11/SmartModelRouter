@@ -10,7 +10,7 @@ This path is optional. The existing pickers and `smr policy-serve` do not send p
 
 ## Run the service with a trusted adapter
 
-1. Use the [server and client certificate setup](managed.md#configure-a-service) with a separate endpoint and port for execution. Keep the service, membership file, policy file and credentials under administrator control. Use one organization per instance.
+1. Use the [server and client certificate setup](managed.md#configure-a-service) with a separate endpoint and port for execution. Keep the service, membership file, policy file or store, and credentials under administrator control. Use one organization per instance.
 2. Add `executionProjects` to each pilot member in the server's membership file. A project must appear in both `projects` and `executionProjects` and be granted by policy. Omission disables execution. Members marked sensitive cannot execute. For example, keep the existing certificate fingerprint and set the member's remaining fields as follows.
 
 ```json

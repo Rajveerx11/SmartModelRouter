@@ -1,6 +1,6 @@
 # Smart mode acceptance scenarios
 
-These are the offline acceptance targets for the [project plan](PLAN.md). The [routing tests](test/router.test.js), [host simulations](test/live.test.js) and [transport tests](test/transport.test.js) require no account or inference. Live checks are described in the [pilot guide](README.md).
+These are the offline acceptance targets for the [project plan](PLAN.md). The [routing tests](test/router.test.js), [host simulations](test/live.test.js) and [transport tests](test/transport.test.js) require no account or inference. Live checks are described in the [evaluation guide](benchmark/README.md#live-codex-check).
 
 The pilot stops on stale access or a failed submission. Start a fresh selection after checking for side effects. In Pi, the host owns errors after a handoff. The two live clients do not retain a denial cache or automatically return to the chooser. Scenarios 14 and 16 describe the longer-term recovery UX.
 
