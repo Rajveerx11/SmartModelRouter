@@ -5,8 +5,8 @@ import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { fixture } from "../benchmark/managed-fixture.mjs";
-import { createClaudeService } from "smart-model-router/managed-claude";
-import { executeManaged } from "smart-model-router/execution";
+import { createClaudeService } from "@rajveerx11/smart-model-router/managed-claude";
+import { executeManaged } from "@rajveerx11/smart-model-router/execution";
 
 const preview = {
   action: "preview",

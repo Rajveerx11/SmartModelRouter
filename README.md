@@ -33,6 +33,15 @@ Change **Draft** to **Send** and run the last command again. The task is still r
 
 For an interactive preview, run `npm run demo -- gpt` or `npm run demo -- claude`.
 
+To install the `smr` command, use the [latest release](https://github.com/Rajveerx11/SmartModelRouter/releases/latest).
+
+```sh
+npm install --global --ignore-scripts https://github.com/Rajveerx11/SmartModelRouter/releases/download/v0.3.0/rajveerx11-smart-model-router-0.3.0.tgz
+smr --help
+```
+
+Upgrading from 0.2.0? [Remove the old package first](docs/outcomes.md#install-once-for-your-user).
+
 ## How routing works
 
 The router checks access, plan coverage, context size, and required tools. It picks the lowest model tier that can handle the task. Your current model wins a tie.
@@ -91,7 +100,7 @@ node dist/cli.js recommend < examples/gpt.json
 The CLI writes one JSON object to standard output. You can also import the router directly from this checkout.
 
 ```js
-import { recommend } from "smart-model-router";
+import { recommend } from "@rajveerx11/smart-model-router";
 import request from "./examples/gpt.json" with { type: "json" };
 
 const result = recommend(request);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { executeManaged } from "smart-model-router/execution";
+import { executeManaged } from "@rajveerx11/smart-model-router/execution";
 import { fixture } from "./managed-fixture.mjs";
 import gpt from "../examples/gpt.json" with { type: "json" };
 

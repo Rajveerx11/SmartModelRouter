@@ -5,8 +5,8 @@ import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fixture } from "../benchmark/managed-fixture.mjs";
-import { createPiService } from "smart-model-router/managed-pi";
-import { executeManaged } from "smart-model-router/execution";
+import { createPiService } from "@rajveerx11/smart-model-router/managed-pi";
+import { executeManaged } from "@rajveerx11/smart-model-router/execution";
 
 const preview = {
   action: "preview",

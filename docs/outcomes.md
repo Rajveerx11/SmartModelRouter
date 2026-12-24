@@ -4,15 +4,16 @@ A harness can ask Smart Model Router for a suggestion before a task, then send t
 
 ## Install once for your user
 
-From a clean checkout with Node.js 22.13+ and `$HOME/.local/bin` on your PATH, run the following commands. Repeat after updating the router. The package stays private.
+With Node.js 22.13+ and `$HOME/.local/bin` on your PATH, install the [latest release](https://github.com/Rajveerx11/SmartModelRouter/releases/latest). Version 0.2.0 used the package name `smart-model-router`, so remove it first if you have it. Your history stays in place.
 
 ```sh
-npm ci
-npm run build
-archive=$(npm pack --silent)
-npm install --global --prefix "$HOME/.local" --ignore-scripts "./$archive"
+npm uninstall --global --prefix "$HOME/.local" smart-model-router
+npm install --global --prefix "$HOME/.local" --ignore-scripts https://github.com/Rajveerx11/SmartModelRouter/releases/download/v0.3.0/rajveerx11-smart-model-router-0.3.0.tgz
+smr doctor
 smr demo outcomes
 ```
+
+To install your own checkout instead, run `npm ci`, then `npm pack`, and pass the resulting `.tgz` file to `npm install`.
 
 The demo checks numeric sorting in two simulated catalogs and discards its history. Run `smr outcomes` to see your personal history from any directory.
 
@@ -73,10 +74,10 @@ Each ticket can be used once within seven days. The router checks the harness an
 
 ## Connect JavaScript or TypeScript
 
-Install the same archive locally in the host project with `npm install /path/to/smart-model-router-0.3.0.tgz`. Implement these callbacks using the host's picker, submission API and independent checks.
+Install the same release in the host project with `npm install --ignore-scripts` and the URL above. Implement these callbacks using the host's picker, submission API and independent checks.
 
 ```js
-import { openLearner } from "smart-model-router/learning";
+import { openLearner } from "@rajveerx11/smart-model-router/learning";
 
 export async function runTask(request, host) {
   const learner = openLearner();
@@ -174,4 +175,4 @@ Run `smr doctor` to check the mode, the history file and which CLIs are installe
 | `HISTORY_NEWER` | A newer version wrote the file. Update `smr`. |
 | `HISTORY_UNAVAILABLE` | The file is busy, unreadable or cannot be written. |
 
-History problems do not stop `smr route`. It answers from the rules with a null ticket and exit code 0. TypeScript hosts can import `HistoryError`, `TicketError` and `TeamModeError` from `smart-model-router/learning`.
+History problems do not stop `smr route`. It answers from the rules with a null ticket and exit code 0. TypeScript hosts can import `HistoryError`, `TicketError` and `TeamModeError` from `@rajveerx11/smart-model-router/learning`.

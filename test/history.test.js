@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { HistoryError, openLearner, TicketError } from "smart-model-router/learning";
+import { HistoryError, openLearner, TicketError } from "@rajveerx11/smart-model-router/learning";
 import gpt from "../examples/gpt.json" with { type: "json" };
 
 const luna = gpt.models[0].key;

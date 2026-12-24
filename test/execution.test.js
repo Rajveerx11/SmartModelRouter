@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { request } from "node:https";
-import { executeManaged } from "smart-model-router/execution";
+import { executeManaged } from "@rajveerx11/smart-model-router/execution";
 import { fixture } from "../benchmark/managed-fixture.mjs";
 import gpt from "../examples/gpt.json" with { type: "json" };
 import claude from "../examples/claude.json" with { type: "json" };
