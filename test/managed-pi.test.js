@@ -102,7 +102,9 @@ async function fakePi() {
       if (state.revoke) fs.writeFileSync(root + "/members.json", "{}");
       if (state.switch) fs.writeFileSync(root + "/state", '{"limited":true}');
       const event = options.onProviderStreamEvent;
-      event({ type: "response.created", response: { id: "receipt", model: id } });
+      const live = { id: "receipt", model: id, status: "in_progress", service_tier: state.pending ?? "auto" };
+      event({ type: "response.created", response: live });
+      event({ type: "response.in_progress", response: live });
       const text = "PrivateReply";
       const item = {
         type: "message",
@@ -116,7 +118,7 @@ async function fakePi() {
         id: state.stale ? "old" : "receipt",
         model: state.absent ? undefined : (state.served ?? id),
         status: "completed",
-        service_tier: state.tier ?? "default",
+        service_tier: state.untiered ? undefined : (state.tier ?? "default"),
         output: [item],
         usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 },
       };
@@ -338,6 +340,9 @@ test("Pi withholds conflicting or absent provider evidence and never resubmits",
     { alias: "other" },
     { header: true },
     { tier: "priority" },
+    { tier: "auto" },
+    { untiered: true },
+    { pending: "priority" },
     { count: 0 },
     { wrongId: true },
     { stale: true },

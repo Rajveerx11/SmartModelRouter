@@ -2,7 +2,7 @@
 
 The worker uses Pi's built-in `openai-codex` subscription provider. Each employee has a dedicated Pi home and certificate. A fresh Pi process runs the [managed extension](../src/pi-bridge.ts) without a conversation or agent loop. The interactive `/smart` picker is separate.
 
-**Pilot status.** Pi 1.10.0 on Linux passed the offline test below. Live subscription compatibility and billing remain unverified. Limit deployment to controlled pilots. A confirmed turn may use quota even when the worker withholds its answer.
+**Pilot status.** Pi 1.10.0 on Linux completed a [live check](#live-pilot) with GPT-6 Luna on one ChatGPT subscription. Other models, plans and per-request billing remain unverified. Limit deployment to controlled pilots. A confirmed turn may use quota even when the worker withholds its answer.
 
 ## Enroll an employee
 
@@ -58,7 +58,7 @@ Cancel the first offer. Each real submission needs a fresh ticket and explicit c
 - **Subscription and binding.** Pi must report a stored subscription login, OAuth, the built-in Codex API and the first-party ChatGPT base URL. The extension derives the identity from the user and account IDs. It checks the plan, ordinary usage and spend controls with the same credential used for generation. The [usage endpoint](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/backend-client/src/client/rate_limit_resets.rs#L34-L45) and [Pi extension API](https://docs.pi.dev/latest/extensions) are version-sensitive. Changes or missing evidence can prevent execution.
 - **Isolation.** The disposable home contains a link to the private login. Pi receives no inherited API keys, user settings, project context, tools, MCP servers or discovered extensions. Only the worker extension is loaded. It calls Pi's model registry directly with one text message. User text cannot become a Pi command. The worker itself does not create an OS sandbox. Restrict filesystem and network access separately and trust the installed Pi binary and extension.
 - **One request.** The worker requests standard service, disables retries and streaming transport fallback, and permits one generation POST to the fixed provider URL without redirects. It checks the current grant and catalog immediately before handing the task to Pi. After completion it rechecks the employee binding, usage eligibility, catalog and grant.
-- **Answer release.** The raw provider completion must identify the exact model and response. Its status, token totals and final text must agree with Pi. Tool calls, mismatches, missing receipts or failed checks withhold the result. This evidence does not establish the final charge. Treat `unconfirmed`, disconnects and timeouts as potentially submitted. Never retry automatically.
+- **Answer release.** The raw provider completion must identify the exact model and response. Its status, token totals and final text must agree with Pi. The provider can report the service tier as `auto` while a response is in progress. The final receipt must name a standard tier. Tool calls, mismatches, missing receipts or failed checks withhold the result. This evidence does not establish the final charge. Treat `unconfirmed`, disconnects and timeouts as potentially submitted. Never retry automatically.
 - **Revocation and audit.** Remove the binding to revoke access. For credential rotation, let pending work settle, sign in again through Pi, enroll again and increment `generation`. Update membership for certificate changes. The [shared retention rules](provider.md#audit-and-limits) apply. SQLite records decisions and selected model keys. Keep prompts, answers, credentials, tickets and provider events out of logs.
 
 ## Offline verification
@@ -66,3 +66,16 @@ Cancel the first offer. Each real submission needs a fresh ticket and explicit c
 Run `npm run build && node --test test/managed-pi.test.js`. The [integration tests](../test/managed-pi.test.js) run the compiled extension against a simulated registry in child processes with real mutual TLS and SQLite. They need no Pi installation or real account.
 
 On 20 December 2026, a separate test ran the installed Pi 1.10.0 CLI inside a Linux network namespace with external networking disabled. A test extension supplied synthetic usage and streaming responses. Enrollment, preview, cancellation, one confirmed response, replay rejection and private audit checks passed. The test reopened SQLite after shutdown. No live model request was made.
+
+## Live pilot
+
+On 24 December 2026, the worker ran two separately approved GPT-6 Luna tasks with Pi 1.10.0 and a dedicated ChatGPT sign-in. Each run first cancelled a preview, which sent no generation request.
+
+| Task | Provider result | Worker result |
+| --- | --- | --- |
+| Sort four numbers, ascending | Completed, 47 tokens | `unconfirmed`. The answer was withheld. |
+| Sort four different numbers, descending | Completed, 47 tokens | `completed` with the correct answer |
+
+The first run exposed a bug. The provider reported the service tier as `auto` in its progress events and `default` in the final receipt. The worker rejected the first event. It now accepts `auto` only before completion and requires an explicit standard tier in the final receipt. The first task was not sent again. The second run used the fixed worker.
+
+Each confirmation sent one generation request, and a repeated confirmation was denied. The SQLite audit contained only the expected decisions, with no prompt, answer, credential, account identity or ticket. A local observer recorded event types, model names and token counts during the test. It is not part of the worker. Two short tasks cannot establish reliability or answer quality.

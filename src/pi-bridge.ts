@@ -36,7 +36,10 @@ function requireMatch(value: unknown): asserts value {
 
 const nonempty = z.string().min(1);
 const count = z.int().nonnegative();
+// The provider reports "auto" until it settles the tier. The final receipt must
+// name a standard tier, so a pending or missing value never releases an answer.
 const tier = z.enum(["default", "standard"]);
+const pendingTier = z.enum([...tier.options, "auto"]);
 const item = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reasoning") }),
   z.object({
@@ -50,7 +53,7 @@ const receipt = z.object({
   id: nonempty,
   model: nonempty,
   status: z.literal("completed"),
-  service_tier: tier.nullish(),
+  service_tier: tier,
   error: z.null().optional(),
   incomplete_details: z.null().optional(),
   end_turn: z.literal(true).optional(),
@@ -204,7 +207,7 @@ async function execute(
                 .object({
                   id: nonempty,
                   model: z.literal(id).optional(),
-                  service_tier: tier.nullish(),
+                  service_tier: pendingTier.nullish(),
                 })
                 .passthrough()
                 .optional(),
