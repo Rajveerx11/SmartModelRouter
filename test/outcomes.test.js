@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openLearner } from "smart-model-router/learning";
+import { openLearner } from "@rajveerx11/smart-model-router/learning";
 import { openHistory } from "../dist/history.js";
 import gpt from "../examples/gpt.json" with { type: "json" };
 

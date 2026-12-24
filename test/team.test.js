@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { recommend } from "smart-model-router";
-import { evaluateTeam, prepareTeamSelection, TeamError } from "smart-model-router/team";
+import { recommend } from "@rajveerx11/smart-model-router";
+import { evaluateTeam, prepareTeamSelection, TeamError } from "@rajveerx11/smart-model-router/team";
 import gpt from "../examples/gpt.json" with {type:"json"};
 import claude from "../examples/claude.json" with {type:"json"};
 import policy from "../examples/team-policy.json" with {type:"json"};

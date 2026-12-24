@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openLearner } from "smart-model-router/learning";
+import { openLearner } from "@rajveerx11/smart-model-router/learning";
 import { openHistory } from "../dist/history.js";
 import { learn } from "../dist/lessons.js";
 import { formWords, signalNames, signalsFor, wordsFor } from "../dist/signals.js";

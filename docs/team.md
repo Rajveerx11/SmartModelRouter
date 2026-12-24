@@ -61,7 +61,7 @@ The audit object reports scope, revision, routing version, decision code, review
 A trusted host can import `evaluateTeam(request, policy, scope)` for previews, or use the one-time confirmation helper. The host supplies the same pending request ID and a fresh snapshot on each read. The snapshot includes `request`, `policy`, `scope` and a nonempty session identifier.
 
 ```ts
-import { prepareTeamSelection, type TeamSnapshot } from "smart-model-router/team";
+import { prepareTeamSelection, type TeamSnapshot } from "@rajveerx11/smart-model-router/team";
 
 export function offer(readCurrent: () => TeamSnapshot) {
   const choice = prepareTeamSelection(readCurrent);

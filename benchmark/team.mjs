@@ -1,4 +1,4 @@
-import { evaluateTeam } from "smart-model-router/team";
+import { evaluateTeam } from "@rajveerx11/smart-model-router/team";
 import gpt from "../examples/gpt.json" with {type:"json"};
 import claude from "../examples/claude.json" with {type:"json"};
 import policy from "../examples/team-policy.json" with {type:"json"};

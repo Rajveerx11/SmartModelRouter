@@ -4,8 +4,8 @@ import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { executeManaged } from "smart-model-router/execution";
-import { createCodexService } from "smart-model-router/managed-codex";
+import { executeManaged } from "@rajveerx11/smart-model-router/execution";
+import { createCodexService } from "@rajveerx11/smart-model-router/managed-codex";
 import { fixture } from "../benchmark/managed-fixture.mjs";
 
 const preview = {

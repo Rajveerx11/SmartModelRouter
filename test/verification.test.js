@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { openHistory } from "../dist/history.js";
 import { prepareCheck } from "../dist/verification.js";
 import { runClaude } from "../dist/claude.js";
-import { referenceCheck } from "smart-model-router/learning";
+import { referenceCheck } from "@rajveerx11/smart-model-router/learning";
 import fixture from "../examples/gpt.json" with { type: "json" };
 
 delete process.env.SMR_VERIFIER;

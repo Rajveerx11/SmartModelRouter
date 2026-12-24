@@ -24,7 +24,7 @@ This path is optional. The existing pickers and `smr policy-serve` do not send p
 3. For a built-in worker, follow the [Claude Code setup](provider.md), [Codex setup and compatibility warning](codex-provider.md) or [Pi setup](pi-provider.md). For a custom adapter, import the service in the trusted process that owns the provider connection. Supply an implementation of `ExecutionHost`. The following example assumes your application already provides a `sessions` object.
 
 ```js
-import { createExecutionService } from "smart-model-router/execution";
+import { createExecutionService } from "@rajveerx11/smart-model-router/execution";
 
 export function start(path, sessions) {
   const service = createExecutionService(path, {
@@ -55,7 +55,7 @@ The adapter must check that binding at dispatch and run a fresh **text-only** re
 Use a separate [client configuration](managed.md#connect-a-picker) pointing at the execution endpoint. Keep it fixed through confirmation. The host must show the task destination before preview, then present the suggested model and eligible alternatives and wait for the user's choice.
 
 ```js
-import { executeManaged } from "smart-model-router/execution";
+import { executeManaged } from "@rajveerx11/smart-model-router/execution";
 
 export async function chooseAndRun(clientPath, text, pick) {
   const offer = await executeManaged(clientPath, { action: "preview", text });

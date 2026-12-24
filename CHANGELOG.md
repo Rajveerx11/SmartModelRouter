@@ -4,6 +4,10 @@ Versions before 1.0 may change the API between minor releases.
 
 ## 0.3.0 · 24 December 2026
 
+### Package
+
+- The package is now `@rajveerx11/smart-model-router`. Update your imports and uninstall `smart-model-router` before installing this version.
+
 ### Learning
 
 - Failed checks teach the router which task traits a lighter model struggles with. Lessons carry over to new wording and fade when they stop being true.

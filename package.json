@@ -1,16 +1,21 @@
 {
-  "name": "smart-model-router",
+  "name": "@rajveerx11/smart-model-router",
   "version": "0.3.0",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Suggests the lightest subscription model that fits a task, and learns from failed checks.",
-  "repository": { "type": "git", "url": "git+https://github.com/Rajveerx11/SmartModelRouter.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rajveerx11/SmartModelRouter.git"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.13"
   },
   "bin": {
-    "smr": "./dist/cli.js"
+    "smr": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -37,6 +42,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "prepack": "npm run --silent build",
     "test": "npm run build && node --test test/*.test.js",
     "demo": "npm run --silent build && node dist/cli.js demo",
     "codex": "npm run --silent build && node dist/cli.js codex",
